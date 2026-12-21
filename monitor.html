@@ -13,9 +13,11 @@ input,select{width:100%;padding:12px;border:2px solid #ddd;border-radius:12px;ma
 .pedido{border:2px solid #eee;border-left:8px solid #ffb300;border-radius:14px;padding:12px;margin:10px 0}
 .pedido.novo{border-left-color:#c62828;background:#fff8e1}.pedido.ok{border-left-color:#00a651}.pedido.fim{opacity:.65;border-left-color:#999}
 .alerta{background:#fff3cd;border:2px solid #ffb300;border-radius:12px;padding:10px;font-weight:700;margin:8px 0}
+.alerta.urgente{background:#ffebee;border-color:#c62828}.restante{font-size:22px;font-weight:900}
+button.big{width:100%;font-size:19px;padding:16px}
 a{color:#5b1a8f;font-weight:700}.hide{display:none}</style></head><body>
 <header><h1>☀️ Sol Açaí — Cozinha / Monitoramento</h1><span class="badge">Área do José e da equipe • não é o link do cliente</span>
-<p class="small" style="color:#fff">Pedidos do link do cliente caem aqui em tempo real, na mesma planilha. Atualiza sozinho a cada 15 segundos. 🛵 Prazo de entrega: 25 a 40 min. ⏱️ Sem confirmação rápida em 10 min, pedido cancela e estoque volta.</p></header>
+<p class="small" style="color:#fff">Pedidos do link do cliente caem aqui em tempo real, na mesma planilha. Atualiza sozinho a cada 15 segundos. 🛵 Prazo de entrega: 25 a 40 min. ⏱️ Confirmação em até 30 min — <b>com este painel aberto, nenhum pedido cancela sozinho</b>: o prazo é prorrogado enquanto você analisa.</p></header>
 <main>
 <section id="login"><h2>🔐 Entrar</h2><p class="small">Senha do monitoramento obrigatória.</p>
 <input id="senha" type="password" placeholder="Senha do monitoramento" autocomplete="current-password">
@@ -55,7 +57,7 @@ async function entrar(){sessionStorage.setItem("acaiSenha",$("senha").value);con
  else{$("loginMsg").textContent="Senha incorreta ou sem conexão. Confira e tente de novo.";sessionStorage.removeItem("acaiSenha");}}
 function sair(){sessionStorage.removeItem("acaiSenha");clearInterval(timer);location.reload();}
 async function carregar(mostrar){try{const r=await api({action:"admin_list",senha:senha()});
- if(!r.ok)throw new Error(r.error);dados=r;render();
+ if(!r.ok)throw new Error(r.error);dados=r;render();tick();
  $("atualizado").textContent="Atualizado às "+new Date().toLocaleTimeString("pt-BR")+" • sincronizado com a planilha";
  return true;}catch(e){if(mostrar)$("atualizado").textContent="Erro ao atualizar: "+e.message;return false;}}
 function pagoOk(p){return /confirmado no banco|recebido na entrega/i.test(p.pago||"");}
@@ -75,7 +77,10 @@ function render(){if(!dados)return;const ps=[...dados.pedidos].sort((a,b)=>b.num
   <b style="font-size:20px">#${p.numero}</b> ${esc(p.nome)} • ${esc(p.itens)} • <b>${money(p.total)}</b><br>
   <span class="small">${esc(p.data)} • ${esc(p.endereco||"retirada")} • <a href="https://wa.me/55${tel}" target="_blank">WhatsApp ${esc(p.telefone)}</a></span><br>
   Status: <b>${esc(p.status)}</b> • 🛵 25 a 40 min • Confirmação: ${esc(p.confirmacao||"-")}${p.prazoConfirmacao?` até ${esc(p.prazoConfirmacao)}`:""} • ${esc(p.formaPagamento||"Pix agora")} • Pago: ${esc(p.pago||"não")} • Descobriu: ${esc(p.comoDescobriu||"-")}
-  ${String(p.confirmacao||"").indexOf("Aguardando")===0&&p.status==="Pedido solicitado"?`<div class="alerta">⏱️ Aguardando confirmação rápida até ${esc(p.prazoConfirmacao||"")}. Sem resposta, cancela sozinho e o estoque volta.</div>`:""}${p.alertaEntrega?`<div class="alerta">⚠️ PAGAR NA ENTREGA: cobrar ${money(p.total)} na porta. Se não pagar, o pedido volta.<br>
+  ${String(p.confirmacao||"").indexOf("Aguardando")===0&&p.status==="Pedido solicitado"?`<div class="alerta" data-alerta="${p.numero}">⏱️ <b>Aguardando sua análise</b> — tempo restante: <span class="restante" data-prazo="${esc(p.prazoConfirmacao||"")}">--:--</span><br>
+    <span class="small">Painel aberto = pedido protegido, <b>não cancela sozinho</b> enquanto você analisa. Confirme para travar de vez.</span>
+    <button class="green big" onclick="acao(${p.numero},{status:'Pedido aceito e fazendo'})">✅ Confirmar pedido nº ${p.numero} (equipe)</button>
+    <button class="alt" style="width:100%" onclick="segurar(${p.numero})">⏸️ Segurar +30 min para analisar</button></div>`:""}${p.alertaEntrega?`<div class="alerta">⚠️ PAGAR NA ENTREGA: cobrar ${money(p.total)} na porta. Se não pagar, o pedido volta.<br>
     <button class="green" onclick="acao(${p.numero},{pago:'Sim - recebido na entrega'})">Recebi na entrega ✅</button>
     <button class="red" onclick="acao(${p.numero},{status:'Pedido voltou - não pagou',motivo:'Não pagou na entrega / pedido voltou'})">Voltou / não pagou ❌</button></div>`:""}
   ${p.comprovanteStatus&&p.alertaComprovante?`<div class="alerta">🧾 Comprovante: ${esc(p.comprovanteStatus)} • valor informado ${esc(p.comprovanteValor||"-")} • pagador ${esc(p.comprovanteNome||"-")} ${p.comprovanteLink?`• <a href="${esc(p.comprovanteLink)}" target="_blank">ver imagem</a>`:""}<br>
@@ -99,6 +104,18 @@ function render(){if(!dados)return;const ps=[...dados.pedidos].sort((a,b)=>b.num
   +"<h3>Clientes / selos</h3>"+((dados.clientes||[]).map(c=>`<p>${esc(c.nome)} • ${esc(c.telefone)} • ${c.selos||0}/10 selos${c.cupom?" • cupom 🎁":""}${c.indicadoPor?" • indicado por "+esc(c.indicadoPor):""}</p>`).join("")||"<p>Sem clientes.</p>");}
 async function acao(n,extra){const r=await api({action:"admin_status",senha:senha(),numero:n,...extra});
  if(!r.ok)alert(r.error);carregar(true);}
+async function segurar(n){const r=await api({action:"admin_hold",senha:senha(),numero:n});
+ if(!r.ok)alert(r.error);else alert("Pedido nº "+n+" segurado por +30 min para você analisar. Não cancela nesse tempo.");carregar(true);}
+function parsePrazo(v){if(!v)return null;const m=String(v).match(/(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})/);
+ if(m)return new Date(+m[3],+m[2]-1,+m[1],+m[4],+m[5],+m[6]);const d=new Date(v);return isNaN(d)?null:d;}
+function tick(){document.querySelectorAll(".restante").forEach(el=>{const p=parsePrazo(el.dataset.prazo);
+ if(!p){el.textContent="--:--";return;}let s=Math.round((p-Date.now())/1000);
+ const box=el.closest(".alerta");
+ if(s<=0){el.textContent="00:00 (prorrogando…)";if(box)box.classList.add("urgente");return;}
+ el.textContent=String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");
+ if(box)box.classList.toggle("urgente",s<300);});}
+setInterval(tick,1000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&senha())carregar(false);});
 async function estoque(sabor,qtd){qtd=Math.max(0,Number(qtd)||0);
  const r=await api({action:"admin_stock",senha:senha(),sabor,qtd});if(!r.ok)alert(r.error);carregar(true);}
 async function alternarLoja(){const atual=String((dados.config||{}).aberto||"");
