@@ -74,9 +74,6 @@ img.selo{position:absolute;width:54px;height:54px;border-radius:50%;border:3px s
 <section><h2>📣 Ouvidoria</h2><input id="ouvNome" placeholder="Nome"><input id="ouvTel" placeholder="Telefone">
 <textarea id="ouvMsg" placeholder="Elogio, sugestão ou reclamação"></textarea><button onclick="ouvidoria()">Enviar</button><p id="ouvOk"></p></section>
 
-<section id="monitor"><h2>🔐 Monitoramento</h2><p class="small">Área da equipe. Senha obrigatória.</p>
-<input id="senha" type="password" placeholder="Senha do monitoramento"><button onclick="monitor()">Entrar</button>
-<div id="monitorTxt"></div><h3>Resetar palavra-chave</h3><p class="small">Só após confirmar nome, telefone e último pedido pelo WhatsApp.</p><input id="resetNome" placeholder="Nome do cliente"><input id="resetTel" placeholder="Telefone"><input id="resetPedido" placeholder="Número do último pedido"><input id="resetNova" placeholder="Nova palavra-chave"><button onclick="resetPalavra()">Resetar palavra-chave</button><p id="resetOk"></p></section>
 <p class="small" style="text-align:center">Site e atendimento por CH Digital • Parceria Solzinho CH<br>
 Para virar aplicativo: menu do navegador → Adicionar à tela inicial.</p>
 </main><div id="bar"><span id="barTxt">0 garrafinhas</span><button class="alt" onclick="pedir()">Pedir</button></div>
@@ -129,27 +126,6 @@ async function secretario(t){const txt={preco:"Garrafinha 300ml por R$ 14. Combo
  $("secretarioTxt").textContent=txt[t];}
 async function ouvidoria(){try{await api({action:"ouvidoria",nome:$("ouvNome").value,telefone:$("ouvTel").value,mensagem:$("ouvMsg").value});}catch(e){}
  $("ouvOk").textContent="Recebido. Obrigado! ☀️";}
-async function monitor(){try{const r=await api({action:"admin_list",senha:$("senha").value});
-  if(!r.ok)throw new Error(r.error);
-  $("monitorTxt").innerHTML="<h3>Pedidos</h3>"+r.pedidos.map(p=>`<p><b>#${p.numero}</b> ${p.nome} • ${p.itens} • ${money(Number(p.total))}<br>${p.status} • ${p.formaPagamento||"Pix agora"} • Descobriu: ${p.comoDescobriu||"-"} • Pago: ${p.pago}<br>${p.alertaEntrega?`<span class="alerta">⚠️ PAGAR NA ENTREGA: cobrar ${money(Number(p.total))} na porta. Se não pagar, pedido volta.</span><br><button class="green" onclick="recebidoEntrega(${p.numero})">Recebi na entrega ✅</button> <button onclick="mudaStatus(${p.numero},'Pedido voltou - não pagou','Não pagou na entrega / pedido voltou')">Voltou / não pagou ❌</button><br>`:""}${p.comprovanteStatus?`<span class="alerta">⚠️ Comprovante: ${p.comprovanteStatus} • valor informado ${p.comprovanteValor||"-"} • pagador ${p.comprovanteNome||"-"} ${p.comprovanteLink?`• <a href="${p.comprovanteLink}" target="_blank">ver imagem</a>`:""}</span><br><button class="green" onclick="confirmaBanco(${p.numero},true)">Pix caiu no banco ✅</button> <button onclick="confirmaBanco(${p.numero},false)">Não caiu ❌</button><br>`:""}
-  <button onclick="mudaStatus(${p.numero},'Pedido aceito e fazendo')">Aceitar/fazendo</button>
-  <button onclick="mudaStatus(${p.numero},'Pedido pronto indo para entrega')">Indo entregar</button>
-  <button onclick="mudaStatus(${p.numero},'Pedido entregue')">Entregue</button>
-  <button onclick="mudaStatus(${p.numero},'Pedido cancelado','Desistência')">Cancelar: desistência</button>
-  <button onclick="mudaStatus(${p.numero},'Pedido cancelado','Demora')">Cancelar: demora</button>${p.motivoCancelamento?`<br><span class="alerta">❌ Motivo: ${p.motivoCancelamento}</span>`:""}</p>`).join("")+
-  "<h3>Como descobriram a Sol Açaí</h3>"+Object.entries(r.levantamento||{}).map(([c,n])=>`<p>${c}: ${n}</p>`).join("")+"<h3>Estoque</h3>"+r.estoque.map(e=>`<p>${e.sabor}: ${e.qtd}</p>`).join("");
- }catch(e){$("monitorTxt").textContent="Monitoramento liga após implantar o Apps Script e definir a senha. "+e.message;}}
-
-const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let compBase64="",compMime="image/jpeg",compNomeArquivo="comprovante.jpg";
-$("compArquivo").addEventListener("change",async e=>{const f=e.target.files[0];if(!f)return;
- compNomeArquivo=f.name||"comprovante.jpg";
- const bmp=await createImageBitmap(f).catch(()=>null);
- if(bmp){const esc2=Math.min(1,1200/Math.max(bmp.width,bmp.height));const cv=document.createElement("canvas");
-  cv.width=Math.round(bmp.width*esc2);cv.height=Math.round(bmp.height*esc2);cv.getContext("2d").drawImage(bmp,0,0,cv.width,cv.height);
-  const url=cv.toDataURL("image/jpeg",0.82);compBase64=url.split(",")[1];compMime="image/jpeg";
-  $("compPreview").src=url;$("compPreview").style.display="block";lerComprovante(cv);}
- else{const r=new FileReader();r.onload=()=>{compBase64=String(r.result).split(",")[1];compMime=f.type;$("compPreview").src=r.result;$("compPreview").style.display="block";};r.readAsDataURL(f);}});
 async function lerComprovante(cv){$("compOcr").textContent="☀️ Solzinho lendo o comprovante no seu aparelho...";
  try{if(!window.Tesseract)await new Promise((res,rej)=>{const sc=document.createElement("script");
    sc.src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";sc.onload=res;sc.onerror=rej;document.head.appendChild(sc);});
@@ -171,15 +147,10 @@ async function enviarComprovante(){if(!$("compNumero").value)return alert("Infor
   $("compMsg").innerHTML=`<span class="okbox">✅ Comprovante do pedido nº ${r.numero} recebido e registrado. Status: <b>aguardando confirmação no banco</b>. Assim que o Pix cair, liberamos.</span>`;
   $("numPedido").value=r.numero;acompanhar();
  }catch(e){$("compMsg").textContent="Não consegui enviar: "+e.message+" Confira número, telefone e palavra-chave, ou envie pelo WhatsApp.";}}
-async function confirmaBanco(n,caiu){await api({action:"admin_status",senha:$("senha").value,numero:n,
- pago:caiu?"Sim - confirmado no banco":"Não - Pix não caiu"});monitor();}
-async function resetPalavra(){try{const r=await api({action:"admin_reset_keyword",senha:$("senha").value,nome:$("resetNome").value,telefone:$("resetTel").value,ultimoPedido:$("resetPedido").value,novaPalavraChave:$("resetNova").value});$("resetOk").textContent=r.ok?"Palavra-chave resetada.":r.error;}catch(e){$("resetOk").textContent="Liga após implantar o Apps Script.";}}
-async function mudaStatus(n,s,motivo){const r=await api({action:"admin_status",senha:$("senha").value,numero:n,status:s,motivo:motivo||""});if(!r.ok)alert(r.error);monitor();}
 async function cancelarPedido(){if(!$("numPedido").value)return alert("Informe o número do pedido");
  const r=await api({action:"cancel",numero:$("numPedido").value,telefone:$("cancelTel").value||$("telefone").value,palavraChave:$("cancelPalavra").value||$("palavra").value,motivo:$("cancelMotivo").value}).catch(e=>({ok:false,error:e.message}));
  $("cancelMsg").innerHTML=r.ok?`❌ Pedido nº ${r.numero} cancelado. Motivo: ${r.motivo}. Estoque devolvido.`:"Não consegui cancelar: "+r.error;
  if(r.ok)acompanhar();}
-async function recebidoEntrega(n){const r=await api({action:"admin_status",senha:$("senha").value,numero:n,pago:"Sim - recebido na entrega"});if(!r.ok)alert(r.error);monitor();}
 (async()=>{try{const r=await api({action:"shop"});if(r.ok){r.estoque.forEach(e=>estoque[e.sabor]=e.qtd);
  $("statusLoja").textContent=r.aberto==="fechado"?"🔴 Fechado agora":"🟢 Aberto agora — peça o seu!";if(r.pix)$("pixChave").textContent="Chave Pix: "+r.pix;}}catch(e){}render();})();
 </script></body></html>
