@@ -25,9 +25,10 @@ img.selo{position:absolute;width:54px;height:54px;border-radius:50%;border:3px s
 
 <section id="pedido"><h2>Escolha seu sabor 😋</h2><div class="grid" id="sabores"></div>
 <p class="small">Um desconto por pedido: o aplicativo escolhe o melhor para você.</p>
-<input id="nome" placeholder="Seu nome"><input id="telefone" placeholder="WhatsApp com DDD" inputmode="tel">
+<input id="nome" placeholder="Seu nome *"><input id="telefone" placeholder="WhatsApp com DDD *" inputmode="tel">
 <input id="palavra" placeholder="Palavra-chave (pet, mãe ou data) — sua autenticação"><p>Guarde sua palavra-chave no e-mail ou com pessoa de confiança.</p><button type="button" class="alt" onclick="window.open('https://wa.me/5579991778409?text='+encodeURIComponent('Esqueci minha palavra-chave do Sol Açaí. Meu nome e telefone são: '),'_blank')">Esqueci minha palavra-chave</button>
-<input id="endereco" placeholder="Endereço de entrega"><input id="indicado" placeholder="Quem indicou você? (Amigo Fiel)">
+<input id="endereco" placeholder="Endereço de entrega *"><input id="indicado" placeholder="Quem indicou você? (opcional)">
+<select id="descobriu" required><option value="">Como você descobriu a Sol Açaí? *</option><option>Instagram</option><option>CH Digital</option><option>WhatsApp</option><option>Indicação de amigo</option><option>Grupo do bairro</option><option>Outro</option></select>
 <fieldset style="border:2px solid #ffd600;border-radius:12px;margin:8px 0"><legend><b>💸 Como você quer pagar?</b></legend>
 <label style="display:block;padding:8px"><input type="radio" name="formaPagamento" value="pix_agora" checked style="width:auto"> <b>Pix agora</b> — envio o comprovante e aguardo confirmação no banco</label>
 <label style="display:block;padding:8px"><input type="radio" name="formaPagamento" value="entrega_dinheiro" style="width:auto"> <b>Pagar na entrega — dinheiro</b> na porta</label>
@@ -98,8 +99,10 @@ async function api(body){if(!API_URL)throw new Error("demo");
  const r=await fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify(body)});return r.json();}
 async function pedir(){const q=totalQ();if(!q)return alert("Escolha um sabor");
  if(!$("nome").value||!$("telefone").value||!$("palavra").value)return alert("Preencha nome, telefone e palavra-chave");
+ if(!$("retirada").checked&&!$("endereco").value.trim())return alert("Informe o endereço de entrega");
+ if(!$("descobriu").value)return alert("Conte como você descobriu a Sol Açaí");
  const body={action:"order",nome:$("nome").value,telefone:$("telefone").value,palavraChave:$("palavra").value,
-  endereco:$("endereco").value,indicadoPor:$("indicado").value,retirada:$("retirada").checked,formaPagamento:document.querySelector('input[name="formaPagamento"]:checked').value,itens:qtd};
+  endereco:$("endereco").value,indicadoPor:$("indicado").value,retirada:$("retirada").checked,formaPagamento:document.querySelector('input[name="formaPagamento"]:checked').value,comoDescobriu:$("descobriu").value,itens:qtd};
  try{const r=await api(body);if(!r.ok)throw new Error(r.error);
   $("msg").innerHTML=`✅ Pedido <b>nº ${r.numero}</b> solicitado! Total ${money(r.total)}. Guarde o número para acompanhar.`;
   $("numPedido").value=r.numero;$("compNumero").value=r.numero;$("compTelefone").value=$("telefone").value;$("compPalavra").value=$("palavra").value;$("compValor").value=Number(r.total).toFixed(2).replace(".",",");$("msg").innerHTML+=body.formaPagamento==="pix_agora"?` Agora pague no Pix e envie o comprovante na seção abaixo. Ele fica aguardando confirmação no banco.`:` Pagamento na entrega: tenha <b>${money(r.total)}</b> pronto na porta. Se não pagar, o pedido volta.`;acompanhar();
@@ -129,13 +132,13 @@ async function ouvidoria(){try{await api({action:"ouvidoria",nome:$("ouvNome").v
  $("ouvOk").textContent="Recebido. Obrigado! ☀️";}
 async function monitor(){try{const r=await api({action:"admin_list",senha:$("senha").value});
   if(!r.ok)throw new Error(r.error);
-  $("monitorTxt").innerHTML="<h3>Pedidos</h3>"+r.pedidos.map(p=>`<p><b>#${p.numero}</b> ${p.nome} • ${p.itens} • ${money(Number(p.total))}<br>${p.status} • ${p.formaPagamento||"Pix agora"} • Pago: ${p.pago}<br>${p.alertaEntrega?`<span class="alerta">⚠️ PAGAR NA ENTREGA: cobrar ${money(Number(p.total))} na porta. Se não pagar, pedido volta.</span><br><button class="green" onclick="recebidoEntrega(${p.numero})">Recebi na entrega ✅</button> <button onclick="mudaStatus(${p.numero},'Pedido voltou - não pagou','Não pagou na entrega / pedido voltou')">Voltou / não pagou ❌</button><br>`:""}${p.comprovanteStatus?`<span class="alerta">⚠️ Comprovante: ${p.comprovanteStatus} • valor informado ${p.comprovanteValor||"-"} • pagador ${p.comprovanteNome||"-"} ${p.comprovanteLink?`• <a href="${p.comprovanteLink}" target="_blank">ver imagem</a>`:""}</span><br><button class="green" onclick="confirmaBanco(${p.numero},true)">Pix caiu no banco ✅</button> <button onclick="confirmaBanco(${p.numero},false)">Não caiu ❌</button><br>`:""}
+  $("monitorTxt").innerHTML="<h3>Pedidos</h3>"+r.pedidos.map(p=>`<p><b>#${p.numero}</b> ${p.nome} • ${p.itens} • ${money(Number(p.total))}<br>${p.status} • ${p.formaPagamento||"Pix agora"} • Descobriu: ${p.comoDescobriu||"-"} • Pago: ${p.pago}<br>${p.alertaEntrega?`<span class="alerta">⚠️ PAGAR NA ENTREGA: cobrar ${money(Number(p.total))} na porta. Se não pagar, pedido volta.</span><br><button class="green" onclick="recebidoEntrega(${p.numero})">Recebi na entrega ✅</button> <button onclick="mudaStatus(${p.numero},'Pedido voltou - não pagou','Não pagou na entrega / pedido voltou')">Voltou / não pagou ❌</button><br>`:""}${p.comprovanteStatus?`<span class="alerta">⚠️ Comprovante: ${p.comprovanteStatus} • valor informado ${p.comprovanteValor||"-"} • pagador ${p.comprovanteNome||"-"} ${p.comprovanteLink?`• <a href="${p.comprovanteLink}" target="_blank">ver imagem</a>`:""}</span><br><button class="green" onclick="confirmaBanco(${p.numero},true)">Pix caiu no banco ✅</button> <button onclick="confirmaBanco(${p.numero},false)">Não caiu ❌</button><br>`:""}
   <button onclick="mudaStatus(${p.numero},'Pedido aceito e fazendo')">Aceitar/fazendo</button>
   <button onclick="mudaStatus(${p.numero},'Pedido pronto indo para entrega')">Indo entregar</button>
   <button onclick="mudaStatus(${p.numero},'Pedido entregue')">Entregue</button>
   <button onclick="mudaStatus(${p.numero},'Pedido cancelado','Desistência')">Cancelar: desistência</button>
   <button onclick="mudaStatus(${p.numero},'Pedido cancelado','Demora')">Cancelar: demora</button>${p.motivoCancelamento?`<br><span class="alerta">❌ Motivo: ${p.motivoCancelamento}</span>`:""}</p>`).join("")+
-  "<h3>Estoque</h3>"+r.estoque.map(e=>`<p>${e.sabor}: ${e.qtd}</p>`).join("");
+  "<h3>Como descobriram a Sol Açaí</h3>"+Object.entries(r.levantamento||{}).map(([c,n])=>`<p>${c}: ${n}</p>`).join("")+"<h3>Estoque</h3>"+r.estoque.map(e=>`<p>${e.sabor}: ${e.qtd}</p>`).join("");
  }catch(e){$("monitorTxt").textContent="Monitoramento liga após implantar o Apps Script e definir a senha. "+e.message;}}
 
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));

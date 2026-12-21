@@ -39,6 +39,10 @@ function customer(b){const c=findCustomer(b.telefone);if(!c)return{ok:false,erro
   return{ok:true,nome:c.data[0],selos:Number(c.data[3]||0),cupom:!!c.data[4]};}
 function order(b){const lock=LockService.getScriptLock();lock.waitLock(20000);try{
   const c=config();if(String(c.aberto)==="fechado")return{ok:false,error:"Loja fechada no momento"};
+  const canais=["Instagram","CH Digital","WhatsApp","Indicação de amigo","Grupo do bairro","Outro"];
+  if(!b.nome||!b.telefone||!b.palavraChave||!b.formaPagamento)return{ok:false,error:"Preencha nome, telefone, palavra-chave e forma de pagamento"};
+  if(!b.retirada&&!String(b.endereco||"").trim())return{ok:false,error:"Informe o endereço de entrega"};
+  if(canais.indexOf(b.comoDescobriu)<0)return{ok:false,error:"Conte como você descobriu a Sol Açaí"};
   const itens=b.itens||{};let q=0;Object.values(itens).forEach(v=>q+=Number(v||0));
   if(q<1)return{ok:false,error:"Escolha pelo menos 1 garrafinha"};
   const est=stock();for(const s of est){if(Number(itens[s.sabor]||0)>s.qtd)return{ok:false,error:"Sem estoque: "+s.sabor};}
@@ -57,7 +61,7 @@ function order(b){const lock=LockService.getScriptLock();lock.waitLock(20000);tr
   const pagoInicial=forma==="pix_agora"?"Não - aguardando Pix":formaLabel;
   const obsPag=forma==="pix_agora"?"Pix agora: só liberar após confirmação no banco.":"⚠️ PAGAR NA ENTREGA ("+formaLabel+"): cobrar na porta; se não pagar, pedido volta.";
   sh("Pedidos").appendRow([numero,now(),b.nome,String(b.telefone),b.endereco||"",itensTxt,q,sub,d.valor,taxa,total,
-    "Pedido solicitado",pagoInicial,b.indicadoPor||"",(d.label?d.label+". ":"")+obsPag+" "+(b.obs||""),now(),"","","","","",formaLabel]);
+    "Pedido solicitado",pagoInicial,b.indicadoPor||"",(d.label?d.label+". ":"")+obsPag+" "+(b.obs||""),now(),"","","","","",formaLabel,b.comoDescobriu]);
   // baixa estoque
   const es=sh("Estoque");est.forEach((s,i)=>{if(itens[s.sabor])es.getRange(i+2,2).setValue(s.qtd-Number(itens[s.sabor]));});
   // selos/cupom: consome só o benefício usado
@@ -72,8 +76,8 @@ function track(b){const r=rows("Pedidos").find(x=>Number(x[0])===Number(b.numero
   return{ok:true,numero:r[0],status:r[11],itens:r[5],total:r[10],data:r[1],pagamento:(r[21]?r[21]+" • ":"")+(r[16]||r[12]||""),formaPagamento:r[21]||"Pix agora",motivoCancelamento:r[22]||""};} // sem endereço/telefone/link
 function ouvidoria(b){sh("Ouvidoria").appendRow([now(),b.nome||"",String(b.telefone||""),b.mensagem||""]);return{ok:true};}
 function adminList(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
-  return{ok:true,pedidos:rows("Pedidos").map(r=>({numero:r[0],data:r[1],nome:r[2],telefone:r[3],endereco:r[4],itens:r[5],total:r[10],status:r[11],pago:r[12],obs:r[14],comprovanteStatus:r[16]||"",comprovanteValor:r[17]||"",comprovanteNome:r[18]||"",comprovanteData:r[19]||"",comprovanteLink:r[20]||"",formaPagamento:r[21]||"Pix agora",motivoCancelamento:r[22]||"",alertaEntrega:String(r[21]||"").indexOf("Pagar na entrega")===0&&String(r[12]).indexOf("recebido na entrega")<0,alertaComprovante:!!r[16]&&String(r[12]).indexOf("confirmado no banco")<0})),
-    estoque:stock(),config:config(),
+  return{ok:true,pedidos:rows("Pedidos").map(r=>({numero:r[0],data:r[1],nome:r[2],telefone:r[3],endereco:r[4],itens:r[5],total:r[10],status:r[11],pago:r[12],obs:r[14],comprovanteStatus:r[16]||"",comprovanteValor:r[17]||"",comprovanteNome:r[18]||"",comprovanteData:r[19]||"",comprovanteLink:r[20]||"",formaPagamento:r[21]||"Pix agora",motivoCancelamento:r[22]||"",comoDescobriu:r[23]||"",alertaEntrega:String(r[21]||"").indexOf("Pagar na entrega")===0&&String(r[12]).indexOf("recebido na entrega")<0,alertaComprovante:!!r[16]&&String(r[12]).indexOf("confirmado no banco")<0})),
+    estoque:stock(),config:config(),levantamento:(()=>{const o={};rows("Pedidos").forEach(r=>{const c=r[23]||"Não informado";o[c]=(o[c]||0)+1;});return o;})(),
     clientes:rows("Clientes").map(r=>({nome:r[0],telefone:r[1],selos:r[3],cupom:!!r[4],indicadoPor:r[5]})),
     ouvidoria:rows("Ouvidoria").map(r=>({data:r[0],nome:r[1],telefone:r[2],mensagem:r[3]}))};}
 function adminStatus(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
@@ -115,7 +119,8 @@ function ensureReceiptColumns(){const s=sh("Pedidos");
   const headers=["Comprovante status","Comprovante valor informado","Comprovante nome pagador","Comprovante data","Comprovante arquivo"];
   headers.forEach((h,i)=>{if(!s.getRange(1,17+i).getValue())s.getRange(1,17+i).setValue(h);});
   if(!s.getRange(1,22).getValue())s.getRange(1,22).setValue("Forma de pagamento");
-  if(!s.getRange(1,23).getValue())s.getRange(1,23).setValue("Motivo cancelamento");}
+  if(!s.getRange(1,23).getValue())s.getRange(1,23).setValue("Motivo cancelamento");
+  if(!s.getRange(1,24).getValue())s.getRange(1,24).setValue("Como descobriu");}
 function receipt(b){const lock=LockService.getScriptLock();lock.waitLock(20000);try{
   ensureReceiptColumns();
   const r=rows("Pedidos");let idx=-1;
