@@ -28,6 +28,11 @@ img.selo{position:absolute;width:54px;height:54px;border-radius:50%;border:3px s
 <input id="nome" placeholder="Seu nome"><input id="telefone" placeholder="WhatsApp com DDD" inputmode="tel">
 <input id="palavra" placeholder="Palavra-chave (pet, mãe ou data) — sua autenticação"><p>Guarde sua palavra-chave no e-mail ou com pessoa de confiança.</p><button type="button" class="alt" onclick="window.open('https://wa.me/5579991778409?text='+encodeURIComponent('Esqueci minha palavra-chave do Sol Açaí. Meu nome e telefone são: '),'_blank')">Esqueci minha palavra-chave</button>
 <input id="endereco" placeholder="Endereço de entrega"><input id="indicado" placeholder="Quem indicou você? (Amigo Fiel)">
+<fieldset style="border:2px solid #ffd600;border-radius:12px;margin:8px 0"><legend><b>💸 Como você quer pagar?</b></legend>
+<label style="display:block;padding:8px"><input type="radio" name="formaPagamento" value="pix_agora" checked style="width:auto"> <b>Pix agora</b> — envio o comprovante e aguardo confirmação no banco</label>
+<label style="display:block;padding:8px"><input type="radio" name="formaPagamento" value="entrega_dinheiro" style="width:auto"> <b>Pagar na entrega — dinheiro</b> na porta</label>
+<label style="display:block;padding:8px"><input type="radio" name="formaPagamento" value="entrega_pix" style="width:auto"> <b>Pagar na entrega — Pix na porta</b>, na hora que chegar</label>
+<p class="small">Pagar na entrega: tenha o valor pronto. Se não pagar na porta, o pedido volta.</p></fieldset>
 <label><input type="checkbox" id="retirada" style="width:auto"> Vou retirar (sem taxa)</label>
 <div id="resumo"></div><button class="green" style="width:100%" onclick="pedir()">Confirmar pedido ☀️</button>
 <p id="msg"></p></section>
@@ -40,7 +45,7 @@ img.selo{position:absolute;width:54px;height:54px;border-radius:50%;border:3px s
 
 <section><h2>☀️ Solzinho secretário</h2><div class="row">
 <button class="alt" onclick="secretario('preco')">Quanto custa?</button><button class="alt" onclick="secretario('entrega')">Entrega?</button>
-<button class="alt" onclick="secretario('selos')">Meus selos</button><button class="alt" onclick="secretario('amigo')">Indicar amigo</button><button class="alt" onclick="document.getElementById('pix').scrollIntoView()">Pagar Pix / comprovante</button></div>
+<button class="alt" onclick="secretario('selos')">Meus selos</button><button class="alt" onclick="secretario('amigo')">Indicar amigo</button><button class="alt" onclick="document.getElementById('pix').scrollIntoView()">Pagamento</button></div>
 <p id="secretarioTxt">Oi! Quer pedir, ver promoção ou consultar seus selos?</p>
 <a href="https://wa.me/5579991778409" target="_blank"><button class="green">WhatsApp</button></a></section>
 
@@ -91,10 +96,10 @@ async function api(body){if(!API_URL)throw new Error("demo");
 async function pedir(){const q=totalQ();if(!q)return alert("Escolha um sabor");
  if(!$("nome").value||!$("telefone").value||!$("palavra").value)return alert("Preencha nome, telefone e palavra-chave");
  const body={action:"order",nome:$("nome").value,telefone:$("telefone").value,palavraChave:$("palavra").value,
-  endereco:$("endereco").value,indicadoPor:$("indicado").value,retirada:$("retirada").checked,itens:qtd};
+  endereco:$("endereco").value,indicadoPor:$("indicado").value,retirada:$("retirada").checked,formaPagamento:document.querySelector('input[name="formaPagamento"]:checked').value,itens:qtd};
  try{const r=await api(body);if(!r.ok)throw new Error(r.error);
   $("msg").innerHTML=`✅ Pedido <b>nº ${r.numero}</b> solicitado! Total ${money(r.total)}. Guarde o número para acompanhar.`;
-  $("numPedido").value=r.numero;$("compNumero").value=r.numero;$("compTelefone").value=$("telefone").value;$("compPalavra").value=$("palavra").value;$("compValor").value=Number(r.total).toFixed(2).replace(".",",");$("msg").innerHTML+=` Agora pague no Pix e envie o comprovante na seção abaixo. Ele fica aguardando confirmação no banco.`;acompanhar();
+  $("numPedido").value=r.numero;$("compNumero").value=r.numero;$("compTelefone").value=$("telefone").value;$("compPalavra").value=$("palavra").value;$("compValor").value=Number(r.total).toFixed(2).replace(".",",");$("msg").innerHTML+=body.formaPagamento==="pix_agora"?` Agora pague no Pix e envie o comprovante na seção abaixo. Ele fica aguardando confirmação no banco.`:` Pagamento na entrega: tenha <b>${money(r.total)}</b> pronto na porta. Se não pagar, o pedido volta.`;acompanhar();
  }catch(e){ // demonstração local até ligar o Apps Script
   const n=Number(localStorage.getItem("acaiNum")||0)+1;localStorage.setItem("acaiNum",n);
   const pedidos=JSON.parse(localStorage.getItem("acaiPedidos")||"[]");
@@ -110,7 +115,7 @@ async function acompanhar(){const n=$("numPedido").value;let p=null;
  $("track").innerHTML=`<p><b>Pedido nº ${p.numero}</b> • ${p.itens} • ${money(Number(p.total))}</p>`+
   etapas.map((e,j)=>`<div class="step ${j<=i?"on":""}">${j<=i?"✅":"⬜"} ${e}</div>`).join("")+(p.pagamento?`<p class="alerta">Pagamento: ${p.pagamento}</p>`:"");}
 async function secretario(t){const txt={preco:"Garrafinha 300ml por R$ 14. Combo 3 por R$ 39, Natal 6 por R$ 72 até 25/12.",
- entrega:"Entrega no Santa Maria e bairros próximos, taxa R$ 1. Retirada sem taxa.",
+ entrega:"Entrega no Santa Maria e bairros próximos, taxa R$ 1. Retirada sem taxa. Você pode pagar Pix agora ou pagar na entrega, dinheiro ou Pix na porta.",
  amigo:"Indique um amigo: ele ganha combo por R$ 36 na primeira compra e você ganha selo extra após a postagem confirmada."};
  if(t==="selos"){try{const r=await api({action:"customer",telefone:$("telefone").value,palavraChave:$("palavra").value});
    $("secretarioTxt").textContent=r.ok?`Você tem ${r.selos} de 10 selos.`:"Preencha telefone e palavra-chave corretos para eu consultar.";return;}
@@ -120,7 +125,7 @@ async function ouvidoria(){try{await api({action:"ouvidoria",nome:$("ouvNome").v
  $("ouvOk").textContent="Recebido. Obrigado! ☀️";}
 async function monitor(){try{const r=await api({action:"admin_list",senha:$("senha").value});
   if(!r.ok)throw new Error(r.error);
-  $("monitorTxt").innerHTML="<h3>Pedidos</h3>"+r.pedidos.map(p=>`<p><b>#${p.numero}</b> ${p.nome} • ${p.itens} • ${money(Number(p.total))}<br>${p.status} • Pago: ${p.pago}<br>${p.comprovanteStatus?`<span class="alerta">⚠️ Comprovante: ${p.comprovanteStatus} • valor informado ${p.comprovanteValor||"-"} • pagador ${p.comprovanteNome||"-"} ${p.comprovanteLink?`• <a href="${p.comprovanteLink}" target="_blank">ver imagem</a>`:""}</span><br><button class="green" onclick="confirmaBanco(${p.numero},true)">Pix caiu no banco ✅</button> <button onclick="confirmaBanco(${p.numero},false)">Não caiu ❌</button><br>`:""}
+  $("monitorTxt").innerHTML="<h3>Pedidos</h3>"+r.pedidos.map(p=>`<p><b>#${p.numero}</b> ${p.nome} • ${p.itens} • ${money(Number(p.total))}<br>${p.status} • ${p.formaPagamento||"Pix agora"} • Pago: ${p.pago}<br>${p.alertaEntrega?`<span class="alerta">⚠️ PAGAR NA ENTREGA: cobrar ${money(Number(p.total))} na porta. Se não pagar, pedido volta.</span><br><button class="green" onclick="recebidoEntrega(${p.numero})">Recebi na entrega ✅</button> <button onclick="mudaStatus(${p.numero},'Pedido voltou - não pagou')">Voltou / não pagou ❌</button><br>`:""}${p.comprovanteStatus?`<span class="alerta">⚠️ Comprovante: ${p.comprovanteStatus} • valor informado ${p.comprovanteValor||"-"} • pagador ${p.comprovanteNome||"-"} ${p.comprovanteLink?`• <a href="${p.comprovanteLink}" target="_blank">ver imagem</a>`:""}</span><br><button class="green" onclick="confirmaBanco(${p.numero},true)">Pix caiu no banco ✅</button> <button onclick="confirmaBanco(${p.numero},false)">Não caiu ❌</button><br>`:""}
   <button onclick="mudaStatus(${p.numero},'Pedido aceito e fazendo')">Aceitar/fazendo</button>
   <button onclick="mudaStatus(${p.numero},'Pedido pronto indo para entrega')">Indo entregar</button>
   <button onclick="mudaStatus(${p.numero},'Pedido entregue')">Entregue</button></p>`).join("")+
@@ -161,7 +166,8 @@ async function enviarComprovante(){if(!$("compNumero").value)return alert("Infor
 async function confirmaBanco(n,caiu){await api({action:"admin_status",senha:$("senha").value,numero:n,
  pago:caiu?"Sim - confirmado no banco":"Não - Pix não caiu"});monitor();}
 async function resetPalavra(){try{const r=await api({action:"admin_reset_keyword",senha:$("senha").value,nome:$("resetNome").value,telefone:$("resetTel").value,ultimoPedido:$("resetPedido").value,novaPalavraChave:$("resetNova").value});$("resetOk").textContent=r.ok?"Palavra-chave resetada.":r.error;}catch(e){$("resetOk").textContent="Liga após implantar o Apps Script.";}}
-async function mudaStatus(n,s){await api({action:"admin_status",senha:$("senha").value,numero:n,status:s});monitor();}
+async function mudaStatus(n,s){const r=await api({action:"admin_status",senha:$("senha").value,numero:n,status:s});if(!r.ok)alert(r.error);monitor();}
+async function recebidoEntrega(n){const r=await api({action:"admin_status",senha:$("senha").value,numero:n,pago:"Sim - recebido na entrega"});if(!r.ok)alert(r.error);monitor();}
 (async()=>{try{const r=await api({action:"shop"});if(r.ok){r.estoque.forEach(e=>estoque[e.sabor]=e.qtd);
  $("statusLoja").textContent=r.aberto==="fechado"?"🔴 Fechado agora":"🟢 Aberto agora — peça o seu!";if(r.pix)$("pixChave").textContent="Chave Pix: "+r.pix;}}catch(e){}render();})();
 </script></body></html>

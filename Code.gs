@@ -51,8 +51,13 @@ function order(b){const lock=LockService.getScriptLock();lock.waitLock(20000);tr
   const total=sub-d.valor+taxa;
   const pedidos=rows("Pedidos");const numero=pedidos.length?Math.max.apply(null,pedidos.map(r=>Number(r[0]||0)))+1:1;
   const itensTxt=Object.keys(itens).filter(k=>itens[k]>0).map(k=>itens[k]+"x "+k).join(", ");
+  ensureReceiptColumns();
+  const forma=["pix_agora","entrega_dinheiro","entrega_pix"].indexOf(b.formaPagamento)>=0?b.formaPagamento:"pix_agora";
+  const formaLabel={"pix_agora":"Pix agora","entrega_dinheiro":"Pagar na entrega - dinheiro","entrega_pix":"Pagar na entrega - Pix na porta"}[forma];
+  const pagoInicial=forma==="pix_agora"?"Não - aguardando Pix":formaLabel;
+  const obsPag=forma==="pix_agora"?"Pix agora: só liberar após confirmação no banco.":"⚠️ PAGAR NA ENTREGA ("+formaLabel+"): cobrar na porta; se não pagar, pedido volta.";
   sh("Pedidos").appendRow([numero,now(),b.nome,String(b.telefone),b.endereco||"",itensTxt,q,sub,d.valor,taxa,total,
-    "Pedido solicitado","Não",b.indicadoPor||"",(d.label?d.label+". ":"")+(b.obs||""),now()]);
+    "Pedido solicitado",pagoInicial,b.indicadoPor||"",(d.label?d.label+". ":"")+obsPag+" "+(b.obs||""),now(),"","","","","",formaLabel]);
   // baixa estoque
   const es=sh("Estoque");est.forEach((s,i)=>{if(itens[s.sabor])es.getRange(i+2,2).setValue(s.qtd-Number(itens[s.sabor]));});
   // selos/cupom: consome só o benefício usado
@@ -60,19 +65,25 @@ function order(b){const lock=LockService.getScriptLock();lock.waitLock(20000);tr
   sh("Clientes").getRange(cli.row,4).setValue(novosSelos);
   if(d.label==="Cupom Amigo Fiel")sh("Clientes").getRange(cli.row,5).setValue("");
   if(amigo)sh("Clientes").getRange(cli.row,6).setValue(b.indicadoPor);
-  return{ok:true,numero:numero,total:total,desconto:d,selos:novosSelos,status:"Pedido solicitado"};
+  return{ok:true,numero:numero,total:total,desconto:d,selos:novosSelos,status:"Pedido solicitado",formaPagamento:formaLabel};
  }finally{lock.releaseLock();}}
 function track(b){const r=rows("Pedidos").find(x=>Number(x[0])===Number(b.numero));
   if(!r)return{ok:false,error:"Pedido não encontrado"};
-  return{ok:true,numero:r[0],status:r[11],itens:r[5],total:r[10],data:r[1],pagamento:r[16]||r[12]||""};} // sem endereço/telefone/link
+  return{ok:true,numero:r[0],status:r[11],itens:r[5],total:r[10],data:r[1],pagamento:(r[21]?r[21]+" • ":"")+(r[16]||r[12]||""),formaPagamento:r[21]||"Pix agora"};} // sem endereço/telefone/link
 function ouvidoria(b){sh("Ouvidoria").appendRow([now(),b.nome||"",String(b.telefone||""),b.mensagem||""]);return{ok:true};}
 function adminList(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
-  return{ok:true,pedidos:rows("Pedidos").map(r=>({numero:r[0],data:r[1],nome:r[2],telefone:r[3],endereco:r[4],itens:r[5],total:r[10],status:r[11],pago:r[12],obs:r[14],comprovanteStatus:r[16]||"",comprovanteValor:r[17]||"",comprovanteNome:r[18]||"",comprovanteData:r[19]||"",comprovanteLink:r[20]||"",alertaComprovante:!!r[16]&&String(r[12]).indexOf("confirmado no banco")<0})),
+  return{ok:true,pedidos:rows("Pedidos").map(r=>({numero:r[0],data:r[1],nome:r[2],telefone:r[3],endereco:r[4],itens:r[5],total:r[10],status:r[11],pago:r[12],obs:r[14],comprovanteStatus:r[16]||"",comprovanteValor:r[17]||"",comprovanteNome:r[18]||"",comprovanteData:r[19]||"",comprovanteLink:r[20]||"",formaPagamento:r[21]||"Pix agora",alertaEntrega:String(r[21]||"").indexOf("Pagar na entrega")===0&&String(r[12]).indexOf("recebido na entrega")<0,alertaComprovante:!!r[16]&&String(r[12]).indexOf("confirmado no banco")<0})),
     estoque:stock(),config:config(),
     clientes:rows("Clientes").map(r=>({nome:r[0],telefone:r[1],selos:r[3],cupom:!!r[4],indicadoPor:r[5]})),
     ouvidoria:rows("Ouvidoria").map(r=>({data:r[0],nome:r[1],telefone:r[2],mensagem:r[3]}))};}
 function adminStatus(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
   const r=rows("Pedidos");for(let i=0;i<r.length;i++)if(Number(r[i][0])===Number(b.numero)){
+    const forma=String(r[i][21]||"Pix agora"),pagoAtual=String(b.pago||r[i][12]||"");
+    const pagoOk=pagoAtual.indexOf("confirmado no banco")>=0||pagoAtual.indexOf("recebido na entrega")>=0;
+    if(b.status==="Pedido pronto indo para entrega"&&forma.indexOf("Pagar na entrega")!==0&&!pagoOk)
+      return{ok:false,error:"Pix agora: só libera para entrega após confirmação no banco."};
+    if(b.status==="Pedido entregue"&&!pagoOk)
+      return{ok:false,error:"Confirme o pagamento recebido antes de marcar entregue. Se não pagou, marque Pedido voltou - não pagou."};
     if(b.status)sh("Pedidos").getRange(i+2,12).setValue(b.status);
     if(b.pago){sh("Pedidos").getRange(i+2,13).setValue(b.pago);
       ensureReceiptColumns();
@@ -99,7 +110,8 @@ function adminResetKeyword(b){if(!adminOk(b.senha))return{ok:false,error:"Senha 
 
 function ensureReceiptColumns(){const s=sh("Pedidos");
   const headers=["Comprovante status","Comprovante valor informado","Comprovante nome pagador","Comprovante data","Comprovante arquivo"];
-  headers.forEach((h,i)=>{if(!s.getRange(1,17+i).getValue())s.getRange(1,17+i).setValue(h);});}
+  headers.forEach((h,i)=>{if(!s.getRange(1,17+i).getValue())s.getRange(1,17+i).setValue(h);});
+  if(!s.getRange(1,22).getValue())s.getRange(1,22).setValue("Forma de pagamento");}
 function receipt(b){const lock=LockService.getScriptLock();lock.waitLock(20000);try{
   ensureReceiptColumns();
   const r=rows("Pedidos");let idx=-1;
@@ -109,6 +121,7 @@ function receipt(b){const lock=LockService.getScriptLock();lock.waitLock(20000);
   if(!tel||tel!==telPedido)return{ok:false,error:"Telefone não confere com o pedido"};
   const cli=findCustomer(b.telefone);
   if(cli&&cli.data[2]!==hash(b.palavraChave))return{ok:false,error:"Palavra-chave incorreta"};
+  if(String(r[idx][21]||"").indexOf("Pagar na entrega")===0)return{ok:false,error:"Este pedido é pagar na entrega: pague na porta, sem comprovante agora."};
   if(!b.arquivoBase64)return{ok:false,error:"Envie a imagem do comprovante"};
   if(String(b.arquivoBase64).length>4500000)return{ok:false,error:"Imagem muito grande. Envie uma foto menor."};
   const mime=String(b.mime||"image/jpeg");
