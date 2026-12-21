@@ -6,6 +6,8 @@
  */
 const SPREADSHEET_ID="1q2APybxzIs66uab0QL29ttNMa5zL21TrE5ujazQsZac";
 const TZ="America/Fortaleza";
+const CONFIRM_MIN=10; // trava anti pedido falso: confirmar em 10 min ou cancela e estoque volta
+const PRAZO_ENTREGA="25 a 40 minutos";
 function out(o){return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);}
 function doGet(){return out({ok:true,service:"Sol Açaí na Garrafinha"});}
 function ss(){return SpreadsheetApp.openById(SPREADSHEET_ID);}
@@ -26,12 +28,23 @@ function discount(q,opts){ // UM desconto só, o maior
   cands.sort((a,b)=>b[1]-a[1]);return{label:cands[0][1]>0?cands[0][0]:"",valor:cands[0][1]};
 }
 function findCustomer(tel){const r=rows("Clientes");for(let i=0;i<r.length;i++)if(String(r[i][1]).replace(/\D/g,"")===String(tel).replace(/\D/g,""))return{row:i+2,data:r[i]};return null;}
-function doPost(e){try{const b=JSON.parse(e.postData.contents||"{}");
+function doPost(e){try{expireStale();const b=JSON.parse(e.postData.contents||"{}");
   const fn={shop:shop,order:order,track:track,recover:recoverOrder,customer:customer,register:register,ouvidoria:ouvidoria,
-    receipt:receipt,cancel:cancelOrder,admin_list:adminList,admin_status:adminStatus,admin_stock:adminStock,admin_config:adminConfig,admin_reset_keyword:adminResetKeyword}[b.action];
+    receipt:receipt,cancel:cancelOrder,confirm_order:confirmOrder,admin_list:adminList,admin_status:adminStatus,admin_stock:adminStock,admin_config:adminConfig,admin_reset_keyword:adminResetKeyword}[b.action];
   if(!fn)return out({ok:false,error:"Ação desconhecida"});
   return out(fn(b));}catch(err){return out({ok:false,error:String(err.message||err)});}}
-function shop(){const c=config();return{ok:true,aberto:String(c.aberto),taxa:Number(c.taxaEntrega||1),pix:c.pix||"",estoque:stock()};}
+function fmtDate(d){return Utilities.formatDate(d,TZ,"dd/MM/yyyy HH:mm:ss");}
+function parseDate(s){const m=String(s||"").match(/(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})/);return m?new Date(+m[3],+m[2]-1,+m[1],+m[4],+m[5],+m[6]):null;}
+function expireStale(){const lock=LockService.getScriptLock();if(!lock.tryLock(5000))return;try{ensureReceiptColumns();const r=rows("Pedidos"),agora=new Date();
+ for(let i=0;i<r.length;i++){if(String(r[i][11])==="Pedido solicitado"&&String(r[i][24]||"").indexOf("Aguardando")===0){const prazo=parseDate(r[i][25]);if(prazo&&agora>prazo)cancelRow(i,"Sem confirmação rápida (sem resposta)","Pedido cancelado");}}}finally{lock.releaseLock();}}
+function confirmOrder(b){const lock=LockService.getScriptLock();lock.waitLock(20000);try{ensureReceiptColumns();const r=rows("Pedidos");let idx=-1;
+ for(let i=0;i<r.length;i++)if(Number(r[i][0])===Number(b.numero))idx=i;if(idx<0)return{ok:false,error:"Pedido não encontrado"};
+ if(String(r[idx][3]).replace(/\D/g,"")!==String(b.telefone||"").replace(/\D/g,""))return{ok:false,error:"Telefone não confere com o pedido"};
+ const cli=findCustomer(b.telefone);if(cli&&cli.data[2]!==hash(b.palavraChave))return{ok:false,error:"Palavra-chave incorreta"};
+ if(/cancelado|voltou/.test(String(r[idx][11])))return{ok:false,error:"Pedido já cancelado por falta de confirmação. Faça um novo pedido."};
+ sh("Pedidos").getRange(idx+2,25).setValue("Confirmado pelo cliente "+now());sh("Pedidos").getRange(idx+2,16).setValue(now());
+ return{ok:true,numero:Number(b.numero),status:r[idx][11],confirmacao:"Confirmado",prazoEntrega:PRAZO_ENTREGA};}finally{lock.releaseLock();}}
+function shop(){const c=config();return{ok:true,aberto:String(c.aberto),taxa:Number(c.taxaEntrega||1),pix:c.pix||"",estoque:stock(),prazoEntrega:PRAZO_ENTREGA,confirmacaoMin:CONFIRM_MIN};}
 function register(b){if(findCustomer(b.telefone))return{ok:false,error:"Telefone já cadastrado. Use sua palavra-chave."};
   sh("Clientes").appendRow([b.nome,String(b.telefone),hash(b.palavraChave),0,"",b.indicadoPor||"",now()]);return{ok:true};}
 function customer(b){const c=findCustomer(b.telefone);if(!c)return{ok:false,error:"Cadastro não encontrado"};
@@ -60,7 +73,7 @@ function order(b){const lock=LockService.getScriptLock();lock.waitLock(20000);tr
   const pagoInicial=forma==="pix_agora"?"Não - aguardando Pix":formaLabel;
   const obsPag=forma==="pix_agora"?"Pix agora: só liberar após confirmação no banco.":"⚠️ PAGAR NA ENTREGA ("+formaLabel+"): cobrar na porta; se não pagar, pedido volta.";
   sh("Pedidos").appendRow([numero,now(),b.nome,String(b.telefone),b.endereco||"",itensTxt,q,sub,d.valor,taxa,total,
-    "Pedido solicitado",pagoInicial,b.indicadoPor||"",(d.label?d.label+". ":"")+obsPag+" "+(b.obs||""),now(),"","","","","",formaLabel,canais.indexOf(b.comoDescobriu)>=0?b.comoDescobriu:""]);
+    "Pedido solicitado",pagoInicial,b.indicadoPor||"",(d.label?d.label+". ":"")+obsPag+" "+(b.obs||""),now(),"","","","","",formaLabel,canais.indexOf(b.comoDescobriu)>=0?b.comoDescobriu:"","Aguardando confirmação rápida",fmtDate(new Date(Date.now()+CONFIRM_MIN*60000))]);
   // baixa estoque
   const es=sh("Estoque");est.forEach((s,i)=>{if(itens[s.sabor])es.getRange(i+2,2).setValue(s.qtd-Number(itens[s.sabor]));});
   // selos/cupom: consome só o benefício usado
@@ -68,21 +81,21 @@ function order(b){const lock=LockService.getScriptLock();lock.waitLock(20000);tr
   sh("Clientes").getRange(cli.row,4).setValue(novosSelos);
   if(d.label==="Cupom Amigo Fiel")sh("Clientes").getRange(cli.row,5).setValue("");
   if(amigo)sh("Clientes").getRange(cli.row,6).setValue(b.indicadoPor);
-  return{ok:true,numero:numero,total:total,desconto:d,selos:novosSelos,status:"Pedido solicitado",formaPagamento:formaLabel};
+  return{ok:true,numero:numero,total:total,desconto:d,selos:novosSelos,status:"Pedido solicitado",formaPagamento:formaLabel,prazoEntrega:PRAZO_ENTREGA,confirmacaoMin:CONFIRM_MIN,avisoConfirmacao:"Confirme seu pedido em até "+CONFIRM_MIN+" minutos, senão ele é cancelado e o estoque volta."};
  }finally{lock.releaseLock();}}
 function track(b){const r=rows("Pedidos").find(x=>Number(x[0])===Number(b.numero));
   if(!r)return{ok:false,error:"Pedido não encontrado"};
-  return{ok:true,numero:r[0],status:r[11],itens:r[5],total:r[10],data:r[1],pagamento:(r[21]?r[21]+" • ":"")+(r[16]||r[12]||""),formaPagamento:r[21]||"Pix agora",motivoCancelamento:r[22]||""};} // sem endereço/telefone/link
+  return{ok:true,numero:r[0],status:r[11],itens:r[5],total:r[10],data:r[1],pagamento:(r[21]?r[21]+" • ":"")+(r[16]||r[12]||""),formaPagamento:r[21]||"Pix agora",motivoCancelamento:r[22]||"",confirmacao:r[24]||"",prazoConfirmacao:r[25]||"",prazoEntrega:PRAZO_ENTREGA};} // sem endereço/telefone/link
 function recoverOrder(b){const cli=findCustomer(b.telefone);
   if(!cli||String(cli.data[0]).trim().toLowerCase()!==String(b.nome||"").trim().toLowerCase()||cli.data[2]!==hash(b.palavraChave))
     return{ok:false,error:"Não conferiu. Confira nome, telefone e palavra-chave ou peça ajuda no WhatsApp."};
   const pedidos=rows("Pedidos").filter(r=>String(r[3]).replace(/\D/g,"")===String(b.telefone).replace(/\D/g,""));
   if(!pedidos.length)return{ok:false,error:"Nenhum pedido encontrado para este telefone."};
   const r=pedidos[pedidos.length-1];
-  return{ok:true,numero:r[0],status:r[11],itens:r[5],total:r[10],data:r[1]};}
+  return{ok:true,numero:r[0],status:r[11],itens:r[5],total:r[10],data:r[1],confirmacao:r[24]||"",prazoConfirmacao:r[25]||"",prazoEntrega:PRAZO_ENTREGA};}
 function ouvidoria(b){sh("Ouvidoria").appendRow([now(),b.nome||"",String(b.telefone||""),b.mensagem||""]);return{ok:true};}
 function adminList(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
-  return{ok:true,pedidos:rows("Pedidos").map(r=>({numero:r[0],data:r[1],nome:r[2],telefone:r[3],endereco:r[4],itens:r[5],total:r[10],status:r[11],pago:r[12],obs:r[14],comprovanteStatus:r[16]||"",comprovanteValor:r[17]||"",comprovanteNome:r[18]||"",comprovanteData:r[19]||"",comprovanteLink:r[20]||"",formaPagamento:r[21]||"Pix agora",motivoCancelamento:r[22]||"",comoDescobriu:r[23]||"",alertaEntrega:String(r[21]||"").indexOf("Pagar na entrega")===0&&String(r[12]).indexOf("recebido na entrega")<0,alertaComprovante:!!r[16]&&String(r[12]).indexOf("confirmado no banco")<0})),
+  return{ok:true,pedidos:rows("Pedidos").map(r=>({numero:r[0],data:r[1],nome:r[2],telefone:r[3],endereco:r[4],itens:r[5],total:r[10],status:r[11],pago:r[12],obs:r[14],comprovanteStatus:r[16]||"",comprovanteValor:r[17]||"",comprovanteNome:r[18]||"",comprovanteData:r[19]||"",comprovanteLink:r[20]||"",formaPagamento:r[21]||"Pix agora",motivoCancelamento:r[22]||"",comoDescobriu:r[23]||"",confirmacao:r[24]||"",prazoConfirmacao:r[25]||"",prazoEntrega:PRAZO_ENTREGA,alertaEntrega:String(r[21]||"").indexOf("Pagar na entrega")===0&&String(r[12]).indexOf("recebido na entrega")<0,alertaComprovante:!!r[16]&&String(r[12]).indexOf("confirmado no banco")<0})),
     estoque:stock(),config:config(),levantamento:(()=>{const o={};rows("Pedidos").forEach(r=>{const c=r[23]||"Não informado";o[c]=(o[c]||0)+1;});return o;})(),
     clientes:rows("Clientes").map(r=>({nome:r[0],telefone:r[1],selos:r[3],cupom:!!r[4],indicadoPor:r[5]})),
     ouvidoria:rows("Ouvidoria").map(r=>({data:r[0],nome:r[1],telefone:r[2],mensagem:r[3]}))};}
@@ -97,7 +110,7 @@ function adminStatus(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorr
     if(b.status&&(b.status.indexOf("Pedido cancelado")===0||b.status.indexOf("Pedido voltou")===0)){
       const motivo=b.motivo||(b.status.indexOf("voltou")>=0?"Não pagou na entrega / pedido voltou":"Desistência");
       cancelRow(i,motivo,b.status);
-    }else if(b.status)sh("Pedidos").getRange(i+2,12).setValue(b.status);
+    }else if(b.status){sh("Pedidos").getRange(i+2,12).setValue(b.status);if(b.status!=="Pedido solicitado"){ensureReceiptColumns();sh("Pedidos").getRange(i+2,25).setValue("Confirmado pela equipe "+now());}}
     if(b.pago){sh("Pedidos").getRange(i+2,13).setValue(b.pago);
       ensureReceiptColumns();
       if(String(b.pago).indexOf("confirmado no banco")>=0)sh("Pedidos").getRange(i+2,17).setValue("Confirmado no banco");
@@ -126,7 +139,9 @@ function ensureReceiptColumns(){const s=sh("Pedidos");
   headers.forEach((h,i)=>{if(!s.getRange(1,17+i).getValue())s.getRange(1,17+i).setValue(h);});
   if(!s.getRange(1,22).getValue())s.getRange(1,22).setValue("Forma de pagamento");
   if(!s.getRange(1,23).getValue())s.getRange(1,23).setValue("Motivo cancelamento");
-  if(!s.getRange(1,24).getValue())s.getRange(1,24).setValue("Como descobriu");}
+  if(!s.getRange(1,24).getValue())s.getRange(1,24).setValue("Como descobriu");
+  if(!s.getRange(1,25).getValue())s.getRange(1,25).setValue("Confirmação rápida");
+  if(!s.getRange(1,26).getValue())s.getRange(1,26).setValue("Prazo confirmação");}
 function receipt(b){const lock=LockService.getScriptLock();lock.waitLock(20000);try{
   ensureReceiptColumns();
   const r=rows("Pedidos");let idx=-1;
@@ -180,7 +195,7 @@ function cancelRow(i,motivo,status){const r=rows("Pedidos")[i];if(!r)return fals
     sh("Clientes").getRange(cli.row,4).setValue(selos);}
   return true;}
 function cancelOrder(b){const lock=LockService.getScriptLock();lock.waitLock(20000);try{
-  const motivos=["Desistência","Não pagou na entrega / pedido voltou","Demora"];
+  const motivos=["Desistência","Não pagou na entrega / pedido voltou","Demora","Sem confirmação rápida (sem resposta)"];
   const motivo=motivos.indexOf(b.motivo)>=0?b.motivo:"Desistência";
   const r=rows("Pedidos");let idx=-1;
   for(let i=0;i<r.length;i++)if(Number(r[i][0])===Number(b.numero))idx=i;

@@ -15,7 +15,7 @@ input,select{width:100%;padding:12px;border:2px solid #ddd;border-radius:12px;ma
 .alerta{background:#fff3cd;border:2px solid #ffb300;border-radius:12px;padding:10px;font-weight:700;margin:8px 0}
 a{color:#5b1a8f;font-weight:700}.hide{display:none}</style></head><body>
 <header><h1>☀️ Sol Açaí — Cozinha / Monitoramento</h1><span class="badge">Área do José e da equipe • não é o link do cliente</span>
-<p class="small" style="color:#fff">Pedidos do link do cliente caem aqui em tempo real, na mesma planilha. Atualiza sozinho a cada 15 segundos.</p></header>
+<p class="small" style="color:#fff">Pedidos do link do cliente caem aqui em tempo real, na mesma planilha. Atualiza sozinho a cada 15 segundos. 🛵 Prazo de entrega: 25 a 40 min. ⏱️ Sem confirmação rápida em 10 min, pedido cancela e estoque volta.</p></header>
 <main>
 <section id="login"><h2>🔐 Entrar</h2><p class="small">Senha do monitoramento obrigatória.</p>
 <input id="senha" type="password" placeholder="Senha do monitoramento" autocomplete="current-password">
@@ -74,8 +74,8 @@ function render(){if(!dados)return;const ps=[...dados.pedidos].sort((a,b)=>b.num
   return `<div class="pedido ${p.status==="Pedido solicitado"?"novo":aberto(p)?"ok":"fim"}">
   <b style="font-size:20px">#${p.numero}</b> ${esc(p.nome)} • ${esc(p.itens)} • <b>${money(p.total)}</b><br>
   <span class="small">${esc(p.data)} • ${esc(p.endereco||"retirada")} • <a href="https://wa.me/55${tel}" target="_blank">WhatsApp ${esc(p.telefone)}</a></span><br>
-  Status: <b>${esc(p.status)}</b> • ${esc(p.formaPagamento||"Pix agora")} • Pago: ${esc(p.pago||"não")} • Descobriu: ${esc(p.comoDescobriu||"-")}
-  ${p.alertaEntrega?`<div class="alerta">⚠️ PAGAR NA ENTREGA: cobrar ${money(p.total)} na porta. Se não pagar, o pedido volta.<br>
+  Status: <b>${esc(p.status)}</b> • 🛵 25 a 40 min • Confirmação: ${esc(p.confirmacao||"-")}${p.prazoConfirmacao?` até ${esc(p.prazoConfirmacao)}`:""} • ${esc(p.formaPagamento||"Pix agora")} • Pago: ${esc(p.pago||"não")} • Descobriu: ${esc(p.comoDescobriu||"-")}
+  ${String(p.confirmacao||"").indexOf("Aguardando")===0&&p.status==="Pedido solicitado"?`<div class="alerta">⏱️ Aguardando confirmação rápida até ${esc(p.prazoConfirmacao||"")}. Sem resposta, cancela sozinho e o estoque volta.</div>`:""}${p.alertaEntrega?`<div class="alerta">⚠️ PAGAR NA ENTREGA: cobrar ${money(p.total)} na porta. Se não pagar, o pedido volta.<br>
     <button class="green" onclick="acao(${p.numero},{pago:'Sim - recebido na entrega'})">Recebi na entrega ✅</button>
     <button class="red" onclick="acao(${p.numero},{status:'Pedido voltou - não pagou',motivo:'Não pagou na entrega / pedido voltou'})">Voltou / não pagou ❌</button></div>`:""}
   ${p.comprovanteStatus&&p.alertaComprovante?`<div class="alerta">🧾 Comprovante: ${esc(p.comprovanteStatus)} • valor informado ${esc(p.comprovanteValor||"-")} • pagador ${esc(p.comprovanteNome||"-")} ${p.comprovanteLink?`• <a href="${esc(p.comprovanteLink)}" target="_blank">ver imagem</a>`:""}<br>
@@ -87,7 +87,7 @@ function render(){if(!dados)return;const ps=[...dados.pedidos].sort((a,b)=>b.num
     <button onclick="acao(${p.numero},{status:'Pedido pronto indo para entrega'})">🛵 Indo entregar</button>
     <button onclick="acao(${p.numero},{status:'Pedido entregue'})">🏁 Entregue</button></div>
   <div class="row"><button class="gray" onclick="acao(${p.numero},{status:'Pedido cancelado',motivo:'Desistência'})">Cancelar: desistência</button>
-    <button class="gray" onclick="acao(${p.numero},{status:'Pedido cancelado',motivo:'Demora'})">Cancelar: demora</button></div>`:""}
+    <button class="gray" onclick="acao(${p.numero},{status:'Pedido cancelado',motivo:'Demora'})">Cancelar: demora</button><button class="red" onclick="acao(${p.numero},{status:'Pedido cancelado',motivo:'Sem confirmação rápida (sem resposta)'})">Cancelar: sem confirmação</button></div>`:""}
   </div>`;}).join(""):"<p>Nenhum pedido neste filtro. ☀️</p>";
  $("estoque").innerHTML=dados.estoque.map(e=>`<div class="row" style="align-items:center"><b style="flex:2">${esc(e.sabor)}: ${e.qtd}</b>
   <button onclick="estoque('${esc(e.sabor)}',${Number(e.qtd)-1})">−</button>
