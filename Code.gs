@@ -73,7 +73,7 @@ function order(b){const lock=LockService.getScriptLock();lock.waitLock(20000);tr
   const pagoInicial=forma==="pix_agora"?"Não - aguardando Pix":formaLabel;
   const obsPag=forma==="pix_agora"?"Pix agora: só liberar após confirmação no banco.":"⚠️ PAGAR NA ENTREGA ("+formaLabel+"): cobrar na porta; se não pagar, pedido volta.";
   sh("Pedidos").appendRow([numero,now(),b.nome,String(b.telefone),b.endereco||"",itensTxt,q,sub,d.valor,taxa,total,
-    "Pedido solicitado",pagoInicial,b.indicadoPor||"",(d.label?d.label+". ":"")+obsPag+" "+(b.obs||""),now(),"","","","","",formaLabel,canais.indexOf(b.comoDescobriu)>=0?b.comoDescobriu:"","Aguardando confirmação rápida",fmtDate(new Date(Date.now()+CONFIRM_MIN*60000))]);
+    "Pedido solicitado",pagoInicial,b.indicadoPor||"",(d.label?d.label+". ":"")+obsPag+" "+(b.obs||""),now(),"","","","","",formaLabel,"",canais.indexOf(b.comoDescobriu)>=0?b.comoDescobriu:"","Aguardando confirmação rápida",fmtDate(new Date(Date.now()+CONFIRM_MIN*60000))]);
   // baixa estoque
   const es=sh("Estoque");est.forEach((s,i)=>{if(itens[s.sabor])es.getRange(i+2,2).setValue(s.qtd-Number(itens[s.sabor]));});
   // selos/cupom: consome só o benefício usado
