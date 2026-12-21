@@ -87,7 +87,7 @@ main p.small[style]{color:#ffe9a8!important;font-weight:600}
 <label style="display:block;padding:8px"><input type="radio" name="formaPagamento" value="pix_agora" checked style="width:auto"> <b>Pix agora</b> — envio o comprovante e aguardo confirmação no banco</label>
 <label style="display:block;padding:8px"><input type="radio" name="formaPagamento" value="entrega_dinheiro" style="width:auto"> <b>Pagar na entrega — dinheiro</b> na porta</label>
 <label style="display:block;padding:8px"><input type="radio" name="formaPagamento" value="entrega_pix" style="width:auto"> <b>Pagar na entrega — Pix na porta</b>, na hora que chegar</label>
-<p class="small">Pagar na entrega: tenha o valor pronto. Se não pagar na porta, o pedido volta. 🛵 Prazo de entrega: <b>25 a 40 minutos</b> após a confirmação. ⏱️ Trava anti-pedido falso: confirme seu pedido em até <b>30 minutos</b> (ou aguarde a equipe confirmar); sem nenhuma confirmação, ele é cancelado e o estoque volta.</p></fieldset>
+<p class="small">Pagar na entrega: tenha o valor pronto. Se não pagar na porta, o pedido volta. 🛵 Prazo de entrega: <b>25 a 40 minutos</b> após a confirmação. Seu pedido fica como <b>solicitado</b> até José aceitar; depois você acompanha cada etapa. Cancelamento só manual.</p></fieldset>
 <label><input type="checkbox" id="retirada" style="width:auto"> Vou retirar (sem taxa)</label>
 <div id="resumo"></div><button class="green" style="width:100%" onclick="pedir()">Confirmar pedido ☀️</button>
 <p id="msg"></p></section>
@@ -179,7 +179,7 @@ async function pedir(){const q=totalQ();if(!q)return alert("Escolha um sabor");
  try{const r=await api(body);if(!r.ok)throw new Error(r.error);
   localStorage.setItem("acaiUltimoPedido",r.numero);
   $("msg").innerHTML=`<div class="numeroGrande">✅ Pedido confirmado!<div class="n">nº ${r.numero}</div>📸 Tire um print ou anote este número.<br>Para acompanhar: barra amarela <b>📦 Acompanhar</b> no topo, digite <b>${r.numero}</b> e aperte Buscar.<br>Total ${money(r.total)}</div>`;
-  $("numPedido").value=r.numero;$("compNumero").value=r.numero;$("compTelefone").value=$("telefone").value;$("compPalavra").value=$("palavra").value;$("compValor").value=Number(r.total).toFixed(2).replace(".",",");$("msg").innerHTML+=`<div class="alerta">⏱️ <b>Confirme em até 30 minutos</b> para travar seu pedido (a equipe também pode confirmar; sem nenhuma confirmação = cancelado, estoque volta). 🛵 Entrega em <b>25 a 40 minutos</b> após confirmar.<br><button class="green" onclick="confirmarPedido(${r.numero})">✅ Confirmo meu pedido nº ${r.numero}</button><p id="confMsg"></p></div>`;
+  $("numPedido").value=r.numero;$("compNumero").value=r.numero;$("compTelefone").value=$("telefone").value;$("compPalavra").value=$("palavra").value;$("compValor").value=Number(r.total).toFixed(2).replace(".",",");$("msg").innerHTML+=`<div class="alerta">📦 <b>Pedido solicitado.</b> Aguarde José aceitar no monitoramento. Depois acompanhe: aceito e fazendo → pronto indo para entrega → entregue. 🛵 Entrega em <b>25 a 40 minutos</b> após a aceitação.</div>`;
    $("msg").innerHTML+=body.formaPagamento==="pix_agora"?` Agora pague no Pix e envie o comprovante na seção abaixo. Ele fica aguardando confirmação no banco.`:` Pagamento na entrega: tenha <b>${money(r.total)}</b> pronto na porta. Se não pagar, o pedido volta.`;acompanhar();
  }catch(e){ // demonstração local até ligar o Apps Script
   const n=Number(localStorage.getItem("acaiNum")||0)+1;localStorage.setItem("acaiNum",n);
@@ -210,7 +210,7 @@ async function acompanhar(){const n=$("numPedido").value;let p=null;
  $("track").innerHTML=`<p><b>Pedido nº ${p.numero}</b> • ${p.itens} • ${money(Number(p.total))} • 🛵 Entrega 25 a 40 min após confirmação</p>`+
   etapas.map((e,j)=>`<div class="step ${j<=i?"on":""}">${j<=i?"✅":"⬜"} ${e}</div>`).join("")+(p.pagamento?`<p class="alerta">Pagamento: ${p.pagamento}</p>`:"");}
 async function secretario(t){const txt={preco:"Garrafinha 300ml por R$ 14. Combo 3 por R$ 39, Natal 6 por R$ 72 até 25/12.",
- entrega:"Entrega no Santa Maria e bairros próximos, taxa R$ 1, prazo de 25 a 40 minutos após a confirmação. Confirme em até 30 minutos, ou aguarde a equipe confirmar, senão o pedido cancela e o estoque volta.  Retirada sem taxa. Você pode pagar Pix agora ou pagar na entrega, dinheiro ou Pix na porta.",
+ entrega:"Entrega no Santa Maria e bairros próximos, taxa R$ 1, prazo de 25 a 40 minutos após a confirmação. Aguarde José aceitar o pedido; cancelamento só manual.  Retirada sem taxa. Você pode pagar Pix agora ou pagar na entrega, dinheiro ou Pix na porta.",
  amigo:"Indique um amigo: ele ganha combo por R$ 36 na primeira compra e você ganha selo extra após a postagem confirmada.",
  acompanhar:"É fácil! Guarde o número bem grande que aparece ao confirmar o pedido. Depois use a barra amarela 📦 Acompanhar, sempre visível no topo: digite o número e aperte Buscar. Esqueceu? Na seção Acompanhar pedido, abra 'Esqueci o número' e preencha nome, WhatsApp e palavra-chave: eu busco na planilha e te digo o número e o status. Seu pedido fica registrado, não se perde."};
  if(t==="selos"){try{const r=await api({action:"customer",telefone:$("telefone").value,palavraChave:$("palavra").value});
@@ -240,8 +240,6 @@ async function enviarComprovante(){if(!$("compNumero").value)return alert("Infor
   $("compMsg").innerHTML=`<span class="okbox">✅ Comprovante do pedido nº ${r.numero} recebido e registrado. Status: <b>aguardando confirmação no banco</b>. Assim que o Pix cair, liberamos.</span>`;
   $("numPedido").value=r.numero;acompanhar();
  }catch(e){$("compMsg").textContent="Não consegui enviar: "+e.message+" Confira número, telefone e palavra-chave, ou envie pelo WhatsApp.";}}
-async function confirmarPedido(n){const r=await api({action:"confirm_order",numero:n,telefone:$("telefone").value||$("cancelTel").value,palavraChave:$("palavra").value||$("cancelPalavra").value}).catch(e=>({ok:false,error:e.message}));
- const el=$("confMsg");const txt=r.ok?`✅ Pedido nº ${n} confirmado! Entrega em 25 a 40 minutos.`:"Não consegui confirmar: "+r.error;if(el)el.innerHTML=txt;else alert(txt);}
 async function cancelarPedido(){if(!$("numPedido").value)return alert("Informe o número do pedido");
  const r=await api({action:"cancel",numero:$("numPedido").value,telefone:$("cancelTel").value||$("telefone").value,palavraChave:$("cancelPalavra").value||$("palavra").value,motivo:$("cancelMotivo").value}).catch(e=>({ok:false,error:e.message}));
  $("cancelMsg").innerHTML=r.ok?`❌ Pedido nº ${r.numero} cancelado. Motivo: ${r.motivo}. Estoque devolvido.`:"Não consegui cancelar: "+r.error;
