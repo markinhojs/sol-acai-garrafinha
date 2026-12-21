@@ -1,0 +1,85 @@
+/** Sol Açaí na Garrafinha — backend Apps Script. Planilha ligada abaixo.
+ * Implantar: App da Web, executar como eu, acesso qualquer pessoa.
+ * Segurança: em Configurações do projeto > Propriedades do script, crie
+ * ADMIN_PASSWORD com a senha do monitoramento (nunca no código/site).
+ * Palavra-chave do cliente é gravada só como hash SHA-256.
+ */
+const SPREADSHEET_ID="1q2APybxzIs66uab0QL29ttNMa5zL21TrE5ujazQsZac";
+const TZ="America/Fortaleza";
+function out(o){return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);}
+function doGet(){return out({ok:true,service:"Sol Açaí na Garrafinha"});}
+function ss(){return SpreadsheetApp.openById(SPREADSHEET_ID);}
+function sh(n){return ss().getSheetByName(n);}
+function rows(n){const s=sh(n),l=s.getLastRow();return l<2?[]:s.getRange(2,1,l-1,s.getLastColumn()).getValues();}
+function now(){return Utilities.formatDate(new Date(),TZ,"dd/MM/yyyy HH:mm:ss");}
+function hash(t){return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(t||"").trim().toLowerCase()).map(b=>("0"+(b&255).toString(16)).slice(-2)).join("");}
+function config(){const o={};rows("Config").forEach(r=>o[r[0]]=r[1]);return o;}
+function stock(){return rows("Estoque").map(r=>({sabor:r[0],qtd:Number(r[1]||0),preco:Number(r[2]||12)}));}
+function adminOk(p){const s=PropertiesService.getScriptProperties().getProperty("ADMIN_PASSWORD");return !!s&&String(p||"")===s;}
+function discount(q,opts){ // UM desconto só, o maior
+  const cands=[["Combo Família",Math.floor(q/3)*3]];
+  const hoje=Utilities.formatDate(new Date(),TZ,"yyyy-MM-dd");
+  if(hoje<="2026-12-25")cands.push(["Natal 6 por R$60",Math.floor(q/6)*12]);
+  if(opts.amigo)cands.push(["Amigo Fiel",3]);
+  if(opts.selos>=10)cands.push(["Décima grátis",12]);
+  if(opts.cupom)cands.push(["Cupom Amigo Fiel",3]);
+  cands.sort((a,b)=>b[1]-a[1]);return{label:cands[0][1]>0?cands[0][0]:"",valor:cands[0][1]};
+}
+function findCustomer(tel){const r=rows("Clientes");for(let i=0;i<r.length;i++)if(String(r[i][1]).replace(/\D/g,"")===String(tel).replace(/\D/g,""))return{row:i+2,data:r[i]};return null;}
+function doPost(e){try{const b=JSON.parse(e.postData.contents||"{}");
+  const fn={shop:shop,order:order,track:track,customer:customer,register:register,ouvidoria:ouvidoria,
+    admin_list:adminList,admin_status:adminStatus,admin_stock:adminStock,admin_config:adminConfig}[b.action];
+  if(!fn)return out({ok:false,error:"Ação desconhecida"});
+  return out(fn(b));}catch(err){return out({ok:false,error:String(err.message||err)});}}
+function shop(){const c=config();return{ok:true,aberto:String(c.aberto),taxa:Number(c.taxaEntrega||1),pix:c.pix||"",estoque:stock()};}
+function register(b){if(findCustomer(b.telefone))return{ok:false,error:"Telefone já cadastrado. Use sua palavra-chave."};
+  sh("Clientes").appendRow([b.nome,String(b.telefone),hash(b.palavraChave),0,"",b.indicadoPor||"",now()]);return{ok:true};}
+function customer(b){const c=findCustomer(b.telefone);if(!c)return{ok:false,error:"Cadastro não encontrado"};
+  if(c.data[2]!==hash(b.palavraChave))return{ok:false,error:"Palavra-chave incorreta"};
+  return{ok:true,nome:c.data[0],selos:Number(c.data[3]||0),cupom:!!c.data[4]};}
+function order(b){const lock=LockService.getScriptLock();lock.waitLock(20000);try{
+  const c=config();if(String(c.aberto)==="fechado")return{ok:false,error:"Loja fechada no momento"};
+  const itens=b.itens||{};let q=0;Object.values(itens).forEach(v=>q+=Number(v||0));
+  if(q<1)return{ok:false,error:"Escolha pelo menos 1 garrafinha"};
+  const est=stock();for(const s of est){if(Number(itens[s.sabor]||0)>s.qtd)return{ok:false,error:"Sem estoque: "+s.sabor};}
+  let cli=findCustomer(b.telefone),selos=0,cupom=false,amigo=false;
+  if(cli){if(cli.data[2]!==hash(b.palavraChave))return{ok:false,error:"Palavra-chave incorreta"};
+    selos=Number(cli.data[3]||0);cupom=!!cli.data[4];
+    amigo=!!b.indicadoPor&&rows("Pedidos").every(r=>String(r[3]).replace(/\D/g,"")!==String(b.telefone).replace(/\D/g,""));
+  }else{sh("Clientes").appendRow([b.nome,String(b.telefone),hash(b.palavraChave),0,"",b.indicadoPor||"",now()]);cli=findCustomer(b.telefone);amigo=!!b.indicadoPor;}
+  const sub=q*12,d=discount(q,{selos:selos,cupom:cupom,amigo:amigo}),taxa=b.retirada?0:Number(c.taxaEntrega||1);
+  const total=sub-d.valor+taxa;
+  const pedidos=rows("Pedidos");const numero=pedidos.length?Math.max.apply(null,pedidos.map(r=>Number(r[0]||0)))+1:1;
+  const itensTxt=Object.keys(itens).filter(k=>itens[k]>0).map(k=>itens[k]+"x "+k).join(", ");
+  sh("Pedidos").appendRow([numero,now(),b.nome,String(b.telefone),b.endereco||"",itensTxt,q,sub,d.valor,taxa,total,
+    "Pedido solicitado","Não",b.indicadoPor||"",(d.label?d.label+". ":"")+(b.obs||""),now()]);
+  // baixa estoque
+  const es=sh("Estoque");est.forEach((s,i)=>{if(itens[s.sabor])es.getRange(i+2,2).setValue(s.qtd-Number(itens[s.sabor]));});
+  // selos/cupom: consome só o benefício usado
+  let novosSelos=selos+q;if(d.label==="Décima grátis")novosSelos-=10;
+  sh("Clientes").getRange(cli.row,4).setValue(novosSelos);
+  if(d.label==="Cupom Amigo Fiel")sh("Clientes").getRange(cli.row,5).setValue("");
+  if(amigo)sh("Clientes").getRange(cli.row,6).setValue(b.indicadoPor);
+  return{ok:true,numero:numero,total:total,desconto:d,selos:novosSelos,status:"Pedido solicitado"};
+ }finally{lock.releaseLock();}}
+function track(b){const r=rows("Pedidos").find(x=>Number(x[0])===Number(b.numero));
+  if(!r)return{ok:false,error:"Pedido não encontrado"};
+  return{ok:true,numero:r[0],status:r[11],itens:r[5],total:r[10],data:r[1]};} // sem endereço/telefone
+function ouvidoria(b){sh("Ouvidoria").appendRow([now(),b.nome||"",String(b.telefone||""),b.mensagem||""]);return{ok:true};}
+function adminList(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
+  return{ok:true,pedidos:rows("Pedidos").map(r=>({numero:r[0],data:r[1],nome:r[2],telefone:r[3],endereco:r[4],itens:r[5],total:r[10],status:r[11],pago:r[12],obs:r[14]})),
+    estoque:stock(),config:config(),
+    clientes:rows("Clientes").map(r=>({nome:r[0],telefone:r[1],selos:r[3],cupom:!!r[4],indicadoPor:r[5]})),
+    ouvidoria:rows("Ouvidoria").map(r=>({data:r[0],nome:r[1],telefone:r[2],mensagem:r[3]}))};}
+function adminStatus(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
+  const r=rows("Pedidos");for(let i=0;i<r.length;i++)if(Number(r[i][0])===Number(b.numero)){
+    if(b.status)sh("Pedidos").getRange(i+2,12).setValue(b.status);
+    if(b.pago)sh("Pedidos").getRange(i+2,13).setValue(b.pago);
+    sh("Pedidos").getRange(i+2,16).setValue(now());return{ok:true};}
+  return{ok:false,error:"Pedido não encontrado"};}
+function adminStock(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
+  const r=rows("Estoque");for(let i=0;i<r.length;i++)if(r[i][0]===b.sabor){sh("Estoque").getRange(i+2,2).setValue(Number(b.qtd));return{ok:true};}
+  sh("Estoque").appendRow([b.sabor,Number(b.qtd),12]);return{ok:true};}
+function adminConfig(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
+  const s=sh("Config"),r=rows("Config");for(let i=0;i<r.length;i++)if(r[i][0]===b.chave){s.getRange(i+2,2).setValue(b.valor);return{ok:true};}
+  s.appendRow([b.chave,b.valor]);return{ok:true};}
