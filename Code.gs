@@ -28,7 +28,7 @@ function discount(q,opts){ // UM desconto só, o maior
 function findCustomer(tel){const r=rows("Clientes");for(let i=0;i<r.length;i++)if(String(r[i][1]).replace(/\D/g,"")===String(tel).replace(/\D/g,""))return{row:i+2,data:r[i]};return null;}
 function doPost(e){try{const b=JSON.parse(e.postData.contents||"{}");
   const fn={shop:shop,order:order,track:track,customer:customer,register:register,ouvidoria:ouvidoria,
-    admin_list:adminList,admin_status:adminStatus,admin_stock:adminStock,admin_config:adminConfig,admin_reset_keyword:adminResetKeyword}[b.action];
+    receipt:receipt,admin_list:adminList,admin_status:adminStatus,admin_stock:adminStock,admin_config:adminConfig,admin_reset_keyword:adminResetKeyword}[b.action];
   if(!fn)return out({ok:false,error:"Ação desconhecida"});
   return out(fn(b));}catch(err){return out({ok:false,error:String(err.message||err)});}}
 function shop(){const c=config();return{ok:true,aberto:String(c.aberto),taxa:Number(c.taxaEntrega||1),pix:c.pix||"",estoque:stock()};}
@@ -64,17 +64,20 @@ function order(b){const lock=LockService.getScriptLock();lock.waitLock(20000);tr
  }finally{lock.releaseLock();}}
 function track(b){const r=rows("Pedidos").find(x=>Number(x[0])===Number(b.numero));
   if(!r)return{ok:false,error:"Pedido não encontrado"};
-  return{ok:true,numero:r[0],status:r[11],itens:r[5],total:r[10],data:r[1]};} // sem endereço/telefone
+  return{ok:true,numero:r[0],status:r[11],itens:r[5],total:r[10],data:r[1],pagamento:r[16]||r[12]||""};} // sem endereço/telefone/link
 function ouvidoria(b){sh("Ouvidoria").appendRow([now(),b.nome||"",String(b.telefone||""),b.mensagem||""]);return{ok:true};}
 function adminList(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
-  return{ok:true,pedidos:rows("Pedidos").map(r=>({numero:r[0],data:r[1],nome:r[2],telefone:r[3],endereco:r[4],itens:r[5],total:r[10],status:r[11],pago:r[12],obs:r[14]})),
+  return{ok:true,pedidos:rows("Pedidos").map(r=>({numero:r[0],data:r[1],nome:r[2],telefone:r[3],endereco:r[4],itens:r[5],total:r[10],status:r[11],pago:r[12],obs:r[14],comprovanteStatus:r[16]||"",comprovanteValor:r[17]||"",comprovanteNome:r[18]||"",comprovanteData:r[19]||"",comprovanteLink:r[20]||"",alertaComprovante:!!r[16]&&String(r[12]).indexOf("confirmado no banco")<0})),
     estoque:stock(),config:config(),
     clientes:rows("Clientes").map(r=>({nome:r[0],telefone:r[1],selos:r[3],cupom:!!r[4],indicadoPor:r[5]})),
     ouvidoria:rows("Ouvidoria").map(r=>({data:r[0],nome:r[1],telefone:r[2],mensagem:r[3]}))};}
 function adminStatus(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
   const r=rows("Pedidos");for(let i=0;i<r.length;i++)if(Number(r[i][0])===Number(b.numero)){
     if(b.status)sh("Pedidos").getRange(i+2,12).setValue(b.status);
-    if(b.pago)sh("Pedidos").getRange(i+2,13).setValue(b.pago);
+    if(b.pago){sh("Pedidos").getRange(i+2,13).setValue(b.pago);
+      ensureReceiptColumns();
+      if(String(b.pago).indexOf("confirmado no banco")>=0)sh("Pedidos").getRange(i+2,17).setValue("Confirmado no banco");
+      if(String(b.pago).indexOf("não caiu")>=0)sh("Pedidos").getRange(i+2,17).setValue("Pix não caiu - conferir com cliente");}
     sh("Pedidos").getRange(i+2,16).setValue(now());return{ok:true};}
   return{ok:false,error:"Pedido não encontrado"};}
 function adminStock(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
@@ -92,3 +95,44 @@ function adminResetKeyword(b){if(!adminOk(b.senha))return{ok:false,error:"Senha 
  if(String(ultimo)!==String(b.ultimoPedido))return{ok:false,error:"Último pedido não confere"};
  if(!b.novaPalavraChave)return{ok:false,error:"Informe a nova palavra-chave"};
  sh("Clientes").getRange(c.row,3).setValue(hash(b.novaPalavraChave));return{ok:true};}
+
+
+function ensureReceiptColumns(){const s=sh("Pedidos");
+  const headers=["Comprovante status","Comprovante valor informado","Comprovante nome pagador","Comprovante data","Comprovante arquivo"];
+  headers.forEach((h,i)=>{if(!s.getRange(1,17+i).getValue())s.getRange(1,17+i).setValue(h);});}
+function receipt(b){const lock=LockService.getScriptLock();lock.waitLock(20000);try{
+  ensureReceiptColumns();
+  const r=rows("Pedidos");let idx=-1;
+  for(let i=0;i<r.length;i++)if(Number(r[i][0])===Number(b.numero))idx=i;
+  if(idx<0)return{ok:false,error:"Pedido não encontrado"};
+  const telPedido=String(r[idx][3]).replace(/\D/g,""),tel=String(b.telefone||"").replace(/\D/g,"");
+  if(!tel||tel!==telPedido)return{ok:false,error:"Telefone não confere com o pedido"};
+  const cli=findCustomer(b.telefone);
+  if(cli&&cli.data[2]!==hash(b.palavraChave))return{ok:false,error:"Palavra-chave incorreta"};
+  if(!b.arquivoBase64)return{ok:false,error:"Envie a imagem do comprovante"};
+  if(String(b.arquivoBase64).length>4500000)return{ok:false,error:"Imagem muito grande. Envie uma foto menor."};
+  const mime=String(b.mime||"image/jpeg");
+  if(mime.indexOf("image/")!==0)return{ok:false,error:"Arquivo precisa ser imagem"};
+  const valor=String(b.valor||"").trim(),nomePagador=String(b.nomePagador||"").trim();
+  if(!valor||!nomePagador)return{ok:false,error:"Confira valor e nome de quem pagou"};
+  // Guarda a imagem privada no Drive do dono; link só aparece no monitoramento com senha.
+  let link="";
+  try{const folders=DriveApp.getFoldersByName("Sol Açaí - Comprovantes Pix");
+    const folder=folders.hasNext()?folders.next():DriveApp.createFolder("Sol Açaí - Comprovantes Pix");
+    const blob=Utilities.newBlob(Utilities.base64Decode(b.arquivoBase64),mime,
+      "pedido-"+b.numero+"-"+Utilities.formatDate(new Date(),TZ,"yyyyMMdd-HHmmss")+".jpg");
+    link=folder.createFile(blob).getUrl();
+  }catch(e){link="";} // sem Drive, o registro/alerta ainda entra na planilha
+  const s=sh("Pedidos"),row=idx+2;
+  s.getRange(row,13).setValue("Aguardando confirmação no banco");
+  s.getRange(row,17).setValue("Aguardando confirmação no banco");
+  s.getRange(row,18).setValue(valor);
+  s.getRange(row,19).setValue(nomePagador);
+  s.getRange(row,20).setValue(now());
+  s.getRange(row,21).setValue(link);
+  const obs=String(r[idx][14]||"");
+  s.getRange(row,15).setValue((obs?obs+" | ":"")+"⚠️ Comprovante Pix enviado ("+valor+", "+nomePagador+") - aguardando confirmação no banco. NÃO liberar só pelo comprovante.");
+  s.getRange(row,16).setValue(now());
+  return{ok:true,numero:Number(b.numero),status:"Aguardando confirmação no banco",
+    aviso:"Comprovante registrado. Só libera quando o Pix cair no banco."};
+ }finally{lock.releaseLock();}}
