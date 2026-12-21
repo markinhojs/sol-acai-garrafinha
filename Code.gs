@@ -14,21 +14,21 @@ function rows(n){const s=sh(n),l=s.getLastRow();return l<2?[]:s.getRange(2,1,l-1
 function now(){return Utilities.formatDate(new Date(),TZ,"dd/MM/yyyy HH:mm:ss");}
 function hash(t){return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(t||"").trim().toLowerCase()).map(b=>("0"+(b&255).toString(16)).slice(-2)).join("");}
 function config(){const o={};rows("Config").forEach(r=>o[r[0]]=r[1]);return o;}
-function stock(){return rows("Estoque").map(r=>({sabor:r[0],qtd:Number(r[1]||0),preco:Number(r[2]||12)}));}
+function stock(){return rows("Estoque").map(r=>({sabor:r[0],qtd:Number(r[1]||0),preco:Number(r[2]||14)}));}
 function adminOk(p){const s=PropertiesService.getScriptProperties().getProperty("ADMIN_PASSWORD");return !!s&&String(p||"")===s;}
 function discount(q,opts){ // UM desconto só, o maior
   const cands=[["Combo Família",Math.floor(q/3)*3]];
   const hoje=Utilities.formatDate(new Date(),TZ,"yyyy-MM-dd");
-  if(hoje<="2026-12-25")cands.push(["Natal 6 por R$60",Math.floor(q/6)*12]);
+  if(hoje<="2026-12-25")cands.push(["Natal 6 por R$72",Math.floor(q/6)*12]);
   if(opts.amigo)cands.push(["Amigo Fiel",3]);
-  if(opts.selos>=10)cands.push(["Décima grátis",12]);
+  if(opts.selos>=10)cands.push(["Décima grátis",14]);
   if(opts.cupom)cands.push(["Cupom Amigo Fiel",3]);
   cands.sort((a,b)=>b[1]-a[1]);return{label:cands[0][1]>0?cands[0][0]:"",valor:cands[0][1]};
 }
 function findCustomer(tel){const r=rows("Clientes");for(let i=0;i<r.length;i++)if(String(r[i][1]).replace(/\D/g,"")===String(tel).replace(/\D/g,""))return{row:i+2,data:r[i]};return null;}
 function doPost(e){try{const b=JSON.parse(e.postData.contents||"{}");
   const fn={shop:shop,order:order,track:track,customer:customer,register:register,ouvidoria:ouvidoria,
-    admin_list:adminList,admin_status:adminStatus,admin_stock:adminStock,admin_config:adminConfig}[b.action];
+    admin_list:adminList,admin_status:adminStatus,admin_stock:adminStock,admin_config:adminConfig,admin_reset_keyword:adminResetKeyword}[b.action];
   if(!fn)return out({ok:false,error:"Ação desconhecida"});
   return out(fn(b));}catch(err){return out({ok:false,error:String(err.message||err)});}}
 function shop(){const c=config();return{ok:true,aberto:String(c.aberto),taxa:Number(c.taxaEntrega||1),pix:c.pix||"",estoque:stock()};}
@@ -47,7 +47,7 @@ function order(b){const lock=LockService.getScriptLock();lock.waitLock(20000);tr
     selos=Number(cli.data[3]||0);cupom=!!cli.data[4];
     amigo=!!b.indicadoPor&&rows("Pedidos").every(r=>String(r[3]).replace(/\D/g,"")!==String(b.telefone).replace(/\D/g,""));
   }else{sh("Clientes").appendRow([b.nome,String(b.telefone),hash(b.palavraChave),0,"",b.indicadoPor||"",now()]);cli=findCustomer(b.telefone);amigo=!!b.indicadoPor;}
-  const sub=q*12,d=discount(q,{selos:selos,cupom:cupom,amigo:amigo}),taxa=b.retirada?0:Number(c.taxaEntrega||1);
+  const sub=q*14,d=discount(q,{selos:selos,cupom:cupom,amigo:amigo}),taxa=b.retirada?0:Number(c.taxaEntrega||1);
   const total=sub-d.valor+taxa;
   const pedidos=rows("Pedidos");const numero=pedidos.length?Math.max.apply(null,pedidos.map(r=>Number(r[0]||0)))+1:1;
   const itensTxt=Object.keys(itens).filter(k=>itens[k]>0).map(k=>itens[k]+"x "+k).join(", ");
@@ -79,7 +79,16 @@ function adminStatus(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorr
   return{ok:false,error:"Pedido não encontrado"};}
 function adminStock(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
   const r=rows("Estoque");for(let i=0;i<r.length;i++)if(r[i][0]===b.sabor){sh("Estoque").getRange(i+2,2).setValue(Number(b.qtd));return{ok:true};}
-  sh("Estoque").appendRow([b.sabor,Number(b.qtd),12]);return{ok:true};}
+  sh("Estoque").appendRow([b.sabor,Number(b.qtd),14]);return{ok:true};}
 function adminConfig(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
   const s=sh("Config"),r=rows("Config");for(let i=0;i<r.length;i++)if(r[i][0]===b.chave){s.getRange(i+2,2).setValue(b.valor);return{ok:true};}
   s.appendRow([b.chave,b.valor]);return{ok:true};}
+
+function adminResetKeyword(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
+ const c=findCustomer(b.telefone);if(!c)return{ok:false,error:"Cliente não encontrado"};
+ if(String(c.data[0]).trim().toLowerCase()!==String(b.nome||"").trim().toLowerCase())return{ok:false,error:"Nome não confere"};
+ const pedidos=rows("Pedidos").filter(r=>String(r[3]).replace(/\D/g,"")===String(b.telefone).replace(/\D/g,""));
+ const ultimo=pedidos.length?pedidos[pedidos.length-1][0]:null;
+ if(String(ultimo)!==String(b.ultimoPedido))return{ok:false,error:"Último pedido não confere"};
+ if(!b.novaPalavraChave)return{ok:false,error:"Informe a nova palavra-chave"};
+ sh("Clientes").getRange(c.row,3).setValue(hash(b.novaPalavraChave));return{ok:true};}
