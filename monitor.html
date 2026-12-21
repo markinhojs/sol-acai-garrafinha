@@ -57,7 +57,7 @@ async function entrar(){sessionStorage.setItem("acaiSenha",$("senha").value);con
  else{$("loginMsg").textContent="Senha incorreta ou sem conexão. Confira e tente de novo.";sessionStorage.removeItem("acaiSenha");}}
 function sair(){sessionStorage.removeItem("acaiSenha");clearInterval(timer);location.reload();}
 async function carregar(mostrar){try{const r=await api({action:"admin_list",senha:senha()});
- if(!r.ok)throw new Error(r.error);dados=r;render();tick();
+ if(!r.ok)throw new Error(r.error);dados=r;render();
  $("atualizado").textContent="Atualizado às "+new Date().toLocaleTimeString("pt-BR")+" • sincronizado com a planilha";
  return true;}catch(e){if(mostrar)$("atualizado").textContent="Erro ao atualizar: "+e.message;return false;}}
 function pagoOk(p){return /confirmado no banco|recebido na entrega/i.test(p.pago||"");}
