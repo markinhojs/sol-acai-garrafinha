@@ -34,7 +34,7 @@ function doPost(e){try{expireStale();const b=JSON.parse(e.postData.contents||"{}
   if(!fn)return out({ok:false,error:"Ação desconhecida"});
   return out(fn(b));}catch(err){return out({ok:false,error:String(err.message||err)});}}
 function fmtDate(d){return Utilities.formatDate(d,TZ,"dd/MM/yyyy HH:mm:ss");}
-function parseDate(s){const m=String(s||"").match(/(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})/);return m?new Date(+m[3],+m[2]-1,+m[1],+m[4],+m[5],+m[6]):null;}
+function parseDate(s){if(s instanceof Date)return isNaN(s.getTime())?null:s;const m=String(s||"").match(/(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})/);if(m)return new Date(+m[3],+m[2]-1,+m[1],+m[4],+m[5],+m[6]);const d=new Date(s);return s&&!isNaN(d.getTime())?d:null;}
 function expireStale(){const lock=LockService.getScriptLock();if(!lock.tryLock(5000))return;try{ensureReceiptColumns();const r=rows("Pedidos"),agora=new Date();
  for(let i=0;i<r.length;i++){if(String(r[i][11])==="Pedido solicitado"&&String(r[i][24]||"").indexOf("Aguardando")===0){const prazo=parseDate(r[i][25]);if(prazo&&agora>prazo)cancelRow(i,"Sem confirmação rápida (sem resposta)","Pedido cancelado");}}}finally{lock.releaseLock();}}
 function confirmOrder(b){const lock=LockService.getScriptLock();lock.waitLock(20000);try{ensureReceiptColumns();const r=rows("Pedidos");let idx=-1;
