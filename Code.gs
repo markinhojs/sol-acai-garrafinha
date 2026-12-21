@@ -28,7 +28,7 @@ function discount(q,opts){ // UM desconto só, o maior
 function findCustomer(tel){const r=rows("Clientes");for(let i=0;i<r.length;i++)if(String(r[i][1]).replace(/\D/g,"")===String(tel).replace(/\D/g,""))return{row:i+2,data:r[i]};return null;}
 function doPost(e){try{const b=JSON.parse(e.postData.contents||"{}");
   const fn={shop:shop,order:order,track:track,customer:customer,register:register,ouvidoria:ouvidoria,
-    receipt:receipt,admin_list:adminList,admin_status:adminStatus,admin_stock:adminStock,admin_config:adminConfig,admin_reset_keyword:adminResetKeyword}[b.action];
+    receipt:receipt,cancel:cancelOrder,admin_list:adminList,admin_status:adminStatus,admin_stock:adminStock,admin_config:adminConfig,admin_reset_keyword:adminResetKeyword}[b.action];
   if(!fn)return out({ok:false,error:"Ação desconhecida"});
   return out(fn(b));}catch(err){return out({ok:false,error:String(err.message||err)});}}
 function shop(){const c=config();return{ok:true,aberto:String(c.aberto),taxa:Number(c.taxaEntrega||1),pix:c.pix||"",estoque:stock()};}
@@ -69,10 +69,10 @@ function order(b){const lock=LockService.getScriptLock();lock.waitLock(20000);tr
  }finally{lock.releaseLock();}}
 function track(b){const r=rows("Pedidos").find(x=>Number(x[0])===Number(b.numero));
   if(!r)return{ok:false,error:"Pedido não encontrado"};
-  return{ok:true,numero:r[0],status:r[11],itens:r[5],total:r[10],data:r[1],pagamento:(r[21]?r[21]+" • ":"")+(r[16]||r[12]||""),formaPagamento:r[21]||"Pix agora"};} // sem endereço/telefone/link
+  return{ok:true,numero:r[0],status:r[11],itens:r[5],total:r[10],data:r[1],pagamento:(r[21]?r[21]+" • ":"")+(r[16]||r[12]||""),formaPagamento:r[21]||"Pix agora",motivoCancelamento:r[22]||""};} // sem endereço/telefone/link
 function ouvidoria(b){sh("Ouvidoria").appendRow([now(),b.nome||"",String(b.telefone||""),b.mensagem||""]);return{ok:true};}
 function adminList(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
-  return{ok:true,pedidos:rows("Pedidos").map(r=>({numero:r[0],data:r[1],nome:r[2],telefone:r[3],endereco:r[4],itens:r[5],total:r[10],status:r[11],pago:r[12],obs:r[14],comprovanteStatus:r[16]||"",comprovanteValor:r[17]||"",comprovanteNome:r[18]||"",comprovanteData:r[19]||"",comprovanteLink:r[20]||"",formaPagamento:r[21]||"Pix agora",alertaEntrega:String(r[21]||"").indexOf("Pagar na entrega")===0&&String(r[12]).indexOf("recebido na entrega")<0,alertaComprovante:!!r[16]&&String(r[12]).indexOf("confirmado no banco")<0})),
+  return{ok:true,pedidos:rows("Pedidos").map(r=>({numero:r[0],data:r[1],nome:r[2],telefone:r[3],endereco:r[4],itens:r[5],total:r[10],status:r[11],pago:r[12],obs:r[14],comprovanteStatus:r[16]||"",comprovanteValor:r[17]||"",comprovanteNome:r[18]||"",comprovanteData:r[19]||"",comprovanteLink:r[20]||"",formaPagamento:r[21]||"Pix agora",motivoCancelamento:r[22]||"",alertaEntrega:String(r[21]||"").indexOf("Pagar na entrega")===0&&String(r[12]).indexOf("recebido na entrega")<0,alertaComprovante:!!r[16]&&String(r[12]).indexOf("confirmado no banco")<0})),
     estoque:stock(),config:config(),
     clientes:rows("Clientes").map(r=>({nome:r[0],telefone:r[1],selos:r[3],cupom:!!r[4],indicadoPor:r[5]})),
     ouvidoria:rows("Ouvidoria").map(r=>({data:r[0],nome:r[1],telefone:r[2],mensagem:r[3]}))};}
@@ -84,7 +84,10 @@ function adminStatus(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorr
       return{ok:false,error:"Pix agora: só libera para entrega após confirmação no banco."};
     if(b.status==="Pedido entregue"&&!pagoOk)
       return{ok:false,error:"Confirme o pagamento recebido antes de marcar entregue. Se não pagou, marque Pedido voltou - não pagou."};
-    if(b.status)sh("Pedidos").getRange(i+2,12).setValue(b.status);
+    if(b.status&&(b.status.indexOf("Pedido cancelado")===0||b.status.indexOf("Pedido voltou")===0)){
+      const motivo=b.motivo||(b.status.indexOf("voltou")>=0?"Não pagou na entrega / pedido voltou":"Desistência");
+      cancelRow(i,motivo,b.status);
+    }else if(b.status)sh("Pedidos").getRange(i+2,12).setValue(b.status);
     if(b.pago){sh("Pedidos").getRange(i+2,13).setValue(b.pago);
       ensureReceiptColumns();
       if(String(b.pago).indexOf("confirmado no banco")>=0)sh("Pedidos").getRange(i+2,17).setValue("Confirmado no banco");
@@ -111,7 +114,8 @@ function adminResetKeyword(b){if(!adminOk(b.senha))return{ok:false,error:"Senha 
 function ensureReceiptColumns(){const s=sh("Pedidos");
   const headers=["Comprovante status","Comprovante valor informado","Comprovante nome pagador","Comprovante data","Comprovante arquivo"];
   headers.forEach((h,i)=>{if(!s.getRange(1,17+i).getValue())s.getRange(1,17+i).setValue(h);});
-  if(!s.getRange(1,22).getValue())s.getRange(1,22).setValue("Forma de pagamento");}
+  if(!s.getRange(1,22).getValue())s.getRange(1,22).setValue("Forma de pagamento");
+  if(!s.getRange(1,23).getValue())s.getRange(1,23).setValue("Motivo cancelamento");}
 function receipt(b){const lock=LockService.getScriptLock();lock.waitLock(20000);try{
   ensureReceiptColumns();
   const r=rows("Pedidos");let idx=-1;
@@ -148,4 +152,33 @@ function receipt(b){const lock=LockService.getScriptLock();lock.waitLock(20000);
   s.getRange(row,16).setValue(now());
   return{ok:true,numero:Number(b.numero),status:"Aguardando confirmação no banco",
     aviso:"Comprovante registrado. Só libera quando o Pix cair no banco."};
+ }finally{lock.releaseLock();}}
+
+function restock(itensTxt){const est=stock(),es=sh("Estoque");
+  String(itensTxt||"").split(",").forEach(part=>{const m=part.trim().match(/^(\d+)x\s+(.+)$/);if(!m)return;
+    est.forEach((e,i)=>{if(e.sabor===m[2].trim())es.getRange(i+2,2).setValue(e.qtd+Number(m[1]));});});}
+function cancelRow(i,motivo,status){const r=rows("Pedidos")[i];if(!r)return false;
+  const atual=String(r[11]||"");
+  if(atual.indexOf("Pedido cancelado")===0||atual.indexOf("Pedido voltou")===0)return false; // já cancelado: não devolve estoque de novo
+  ensureReceiptColumns();const s=sh("Pedidos"),row=i+2;
+  s.getRange(row,12).setValue(status||"Pedido cancelado");
+  s.getRange(row,23).setValue(motivo);
+  const obs=String(r[14]||"");s.getRange(row,15).setValue((obs?obs+" | ":"")+"❌ Cancelado: "+motivo+". Estoque devolvido.");
+  s.getRange(row,16).setValue(now());restock(r[5]);
+  const cli=findCustomer(r[3]);if(cli){const selos=Math.max(0,Number(cli.data[3]||0)-Number(r[6]||0));
+    sh("Clientes").getRange(cli.row,4).setValue(selos);}
+  return true;}
+function cancelOrder(b){const lock=LockService.getScriptLock();lock.waitLock(20000);try{
+  const motivos=["Desistência","Não pagou na entrega / pedido voltou","Demora"];
+  const motivo=motivos.indexOf(b.motivo)>=0?b.motivo:"Desistência";
+  const r=rows("Pedidos");let idx=-1;
+  for(let i=0;i<r.length;i++)if(Number(r[i][0])===Number(b.numero))idx=i;
+  if(idx<0)return{ok:false,error:"Pedido não encontrado"};
+  if(String(r[idx][3]).replace(/\D/g,"")!==String(b.telefone||"").replace(/\D/g,""))return{ok:false,error:"Telefone não confere com o pedido"};
+  const cli=findCustomer(b.telefone);
+  if(cli&&cli.data[2]!==hash(b.palavraChave))return{ok:false,error:"Palavra-chave incorreta"};
+  if(String(r[idx][11])==="Pedido entregue")return{ok:false,error:"Pedido já entregue, não pode cancelar. Fale na ouvidoria."};
+  const status=motivo.indexOf("voltou")>=0?"Pedido voltou - não pagou":"Pedido cancelado";
+  const fez=cancelRow(idx,motivo,status);
+  return{ok:true,numero:Number(b.numero),status:status,motivo:motivo,estoqueDevolvido:fez};
  }finally{lock.releaseLock();}}
