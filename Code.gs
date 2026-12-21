@@ -27,7 +27,7 @@ function discount(q,opts){ // UM desconto só, o maior
 }
 function findCustomer(tel){const r=rows("Clientes");for(let i=0;i<r.length;i++)if(String(r[i][1]).replace(/\D/g,"")===String(tel).replace(/\D/g,""))return{row:i+2,data:r[i]};return null;}
 function doPost(e){try{const b=JSON.parse(e.postData.contents||"{}");
-  const fn={shop:shop,order:order,track:track,customer:customer,register:register,ouvidoria:ouvidoria,
+  const fn={shop:shop,order:order,track:track,recover:recoverOrder,customer:customer,register:register,ouvidoria:ouvidoria,
     receipt:receipt,cancel:cancelOrder,admin_list:adminList,admin_status:adminStatus,admin_stock:adminStock,admin_config:adminConfig,admin_reset_keyword:adminResetKeyword}[b.action];
   if(!fn)return out({ok:false,error:"Ação desconhecida"});
   return out(fn(b));}catch(err){return out({ok:false,error:String(err.message||err)});}}
@@ -73,6 +73,13 @@ function order(b){const lock=LockService.getScriptLock();lock.waitLock(20000);tr
 function track(b){const r=rows("Pedidos").find(x=>Number(x[0])===Number(b.numero));
   if(!r)return{ok:false,error:"Pedido não encontrado"};
   return{ok:true,numero:r[0],status:r[11],itens:r[5],total:r[10],data:r[1],pagamento:(r[21]?r[21]+" • ":"")+(r[16]||r[12]||""),formaPagamento:r[21]||"Pix agora",motivoCancelamento:r[22]||""};} // sem endereço/telefone/link
+function recoverOrder(b){const cli=findCustomer(b.telefone);
+  if(!cli||String(cli.data[0]).trim().toLowerCase()!==String(b.nome||"").trim().toLowerCase()||cli.data[2]!==hash(b.palavraChave))
+    return{ok:false,error:"Não conferiu. Confira nome, telefone e palavra-chave ou peça ajuda no WhatsApp."};
+  const pedidos=rows("Pedidos").filter(r=>String(r[3]).replace(/\D/g,"")===String(b.telefone).replace(/\D/g,""));
+  if(!pedidos.length)return{ok:false,error:"Nenhum pedido encontrado para este telefone."};
+  const r=pedidos[pedidos.length-1];
+  return{ok:true,numero:r[0],status:r[11],itens:r[5],total:r[10],data:r[1]};}
 function ouvidoria(b){sh("Ouvidoria").appendRow([now(),b.nome||"",String(b.telefone||""),b.mensagem||""]);return{ok:true};}
 function adminList(b){if(!adminOk(b.senha))return{ok:false,error:"Senha incorreta"};
   return{ok:true,pedidos:rows("Pedidos").map(r=>({numero:r[0],data:r[1],nome:r[2],telefone:r[3],endereco:r[4],itens:r[5],total:r[10],status:r[11],pago:r[12],obs:r[14],comprovanteStatus:r[16]||"",comprovanteValor:r[17]||"",comprovanteNome:r[18]||"",comprovanteData:r[19]||"",comprovanteLink:r[20]||"",formaPagamento:r[21]||"Pix agora",motivoCancelamento:r[22]||"",comoDescobriu:r[23]||"",alertaEntrega:String(r[21]||"").indexOf("Pagar na entrega")===0&&String(r[12]).indexOf("recebido na entrega")<0,alertaComprovante:!!r[16]&&String(r[12]).indexOf("confirmado no banco")<0})),
