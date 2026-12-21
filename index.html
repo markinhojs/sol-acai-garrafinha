@@ -28,7 +28,7 @@ img.selo{position:absolute;width:54px;height:54px;border-radius:50%;border:3px s
 <input id="nome" placeholder="Seu nome *"><input id="telefone" placeholder="WhatsApp com DDD *" inputmode="tel">
 <input id="palavra" placeholder="Palavra-chave (pet, mãe ou data) — sua autenticação"><p>Guarde sua palavra-chave no e-mail ou com pessoa de confiança.</p><button type="button" class="alt" onclick="window.open('https://wa.me/5579991778409?text='+encodeURIComponent('Esqueci minha palavra-chave do Sol Açaí. Meu nome e telefone são: '),'_blank')">Esqueci minha palavra-chave</button>
 <input id="endereco" placeholder="Endereço de entrega *"><input id="indicado" placeholder="Quem indicou você? (opcional)">
-<select id="descobriu" required><option value="">Como você descobriu a Sol Açaí? *</option><option>Instagram</option><option>CH Digital</option><option>WhatsApp</option><option>Indicação de amigo</option><option>Grupo do bairro</option><option>Outro</option></select>
+<select id="descobriu"><option value="">Como você descobriu a Sol Açaí? (opcional, ajuda a gente)</option><option>Instagram</option><option>CH Digital</option><option>WhatsApp</option><option>Indicação de amigo</option><option>Grupo do bairro</option><option>Outro</option></select>
 <fieldset style="border:2px solid #ffd600;border-radius:12px;margin:8px 0"><legend><b>💸 Como você quer pagar?</b></legend>
 <label style="display:block;padding:8px"><input type="radio" name="formaPagamento" value="pix_agora" checked style="width:auto"> <b>Pix agora</b> — envio o comprovante e aguardo confirmação no banco</label>
 <label style="display:block;padding:8px"><input type="radio" name="formaPagamento" value="entrega_dinheiro" style="width:auto"> <b>Pagar na entrega — dinheiro</b> na porta</label>
@@ -100,7 +100,6 @@ async function api(body){if(!API_URL)throw new Error("demo");
 async function pedir(){const q=totalQ();if(!q)return alert("Escolha um sabor");
  if(!$("nome").value||!$("telefone").value||!$("palavra").value)return alert("Preencha nome, telefone e palavra-chave");
  if(!$("retirada").checked&&!$("endereco").value.trim())return alert("Informe o endereço de entrega");
- if(!$("descobriu").value)return alert("Conte como você descobriu a Sol Açaí");
  const body={action:"order",nome:$("nome").value,telefone:$("telefone").value,palavraChave:$("palavra").value,
   endereco:$("endereco").value,indicadoPor:$("indicado").value,retirada:$("retirada").checked,formaPagamento:document.querySelector('input[name="formaPagamento"]:checked').value,comoDescobriu:$("descobriu").value,itens:qtd};
  try{const r=await api(body);if(!r.ok)throw new Error(r.error);

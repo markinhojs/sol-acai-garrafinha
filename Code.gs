@@ -42,7 +42,6 @@ function order(b){const lock=LockService.getScriptLock();lock.waitLock(20000);tr
   const canais=["Instagram","CH Digital","WhatsApp","Indicação de amigo","Grupo do bairro","Outro"];
   if(!b.nome||!b.telefone||!b.palavraChave||!b.formaPagamento)return{ok:false,error:"Preencha nome, telefone, palavra-chave e forma de pagamento"};
   if(!b.retirada&&!String(b.endereco||"").trim())return{ok:false,error:"Informe o endereço de entrega"};
-  if(canais.indexOf(b.comoDescobriu)<0)return{ok:false,error:"Conte como você descobriu a Sol Açaí"};
   const itens=b.itens||{};let q=0;Object.values(itens).forEach(v=>q+=Number(v||0));
   if(q<1)return{ok:false,error:"Escolha pelo menos 1 garrafinha"};
   const est=stock();for(const s of est){if(Number(itens[s.sabor]||0)>s.qtd)return{ok:false,error:"Sem estoque: "+s.sabor};}
@@ -61,7 +60,7 @@ function order(b){const lock=LockService.getScriptLock();lock.waitLock(20000);tr
   const pagoInicial=forma==="pix_agora"?"Não - aguardando Pix":formaLabel;
   const obsPag=forma==="pix_agora"?"Pix agora: só liberar após confirmação no banco.":"⚠️ PAGAR NA ENTREGA ("+formaLabel+"): cobrar na porta; se não pagar, pedido volta.";
   sh("Pedidos").appendRow([numero,now(),b.nome,String(b.telefone),b.endereco||"",itensTxt,q,sub,d.valor,taxa,total,
-    "Pedido solicitado",pagoInicial,b.indicadoPor||"",(d.label?d.label+". ":"")+obsPag+" "+(b.obs||""),now(),"","","","","",formaLabel,b.comoDescobriu]);
+    "Pedido solicitado",pagoInicial,b.indicadoPor||"",(d.label?d.label+". ":"")+obsPag+" "+(b.obs||""),now(),"","","","","",formaLabel,canais.indexOf(b.comoDescobriu)>=0?b.comoDescobriu:""]);
   // baixa estoque
   const es=sh("Estoque");est.forEach((s,i)=>{if(itens[s.sabor])es.getRange(i+2,2).setValue(s.qtd-Number(itens[s.sabor]));});
   // selos/cupom: consome só o benefício usado
